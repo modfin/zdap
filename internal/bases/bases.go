@@ -114,18 +114,12 @@ func CreateBaseAndSnap(resourcePath string, r internal.Resource, docker *client.
 	ctx := context.Background()
 	resp, err := docker.ContainerCreate(ctx, client.ContainerCreateOptions{
 		Config: &container.Config{
-			Image:      r.Docker.Image,
-			Entrypoint: r.BaseEntrypoint(),
-			Cmd:        r.BaseCmd(),
-			Env:        r.BaseEnv(),
-			Tty:        false,
-			Healthcheck: &container.HealthConfig{
-				Test:        []string{"CMD-SHELL", r.Docker.Healthcheck},
-				Interval:    1 * time.Second,
-				Timeout:     1 * time.Second,
-				StartPeriod: 1 * time.Second,
-				Retries:     1,
-			},
+			Image:       r.Docker.Image,
+			Entrypoint:  r.BaseEntrypoint(),
+			Cmd:         r.BaseCmd(),
+			Env:         r.BaseEnv(),
+			Tty:         false,
+			Healthcheck: baseHealthcheck(r.Docker.Healthcheck),
 		},
 		HostConfig: &container.HostConfig{
 			RestartPolicy: container.RestartPolicy{
@@ -362,6 +356,30 @@ func DestroyClone(cloneName string, docker *client.Client, z *zfs.ZFS) error {
 func removeContainer(docker *client.Client, id string) error {
 	_, err := docker.ContainerRemove(context.Background(), id, client.ContainerRemoveOptions{Force: true})
 	return err
+}
+
+// baseHealthcheck is the healthcheck for a restore container. zdapd only
+// needs it once, to know when the database has started, so it probes every
+// second during the start period and then only once a day.
+//
+// It used to probe every second for the whole life of the container, and so
+// kept connecting while the database shut down. On 2026-11-29 one of those
+// connections arrived during pylon's shutdown checkpoint and exited with code 2,
+// which PostgreSQL 10 treats as a crash: the shutdown was aborted and the base
+// was refused. The first successful probe ends the start period, so after that
+// nothing connects until the daily probe, long after the restore is done.
+//
+// The start period is generous because a probe that fails after it is not
+// retried for a day, and the wait for a healthy container has no timeout.
+func baseHealthcheck(test string) *container.HealthConfig {
+	return &container.HealthConfig{
+		Test:          []string{"CMD-SHELL", test},
+		StartPeriod:   30 * time.Minute,
+		StartInterval: 1 * time.Second,
+		Interval:      24 * time.Hour,
+		Timeout:       1 * time.Second,
+		Retries:       1,
+	}
 }
 
 // baseStopTimeout is how long a restore container gets to shut down before
