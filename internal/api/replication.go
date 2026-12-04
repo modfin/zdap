@@ -8,8 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -36,7 +36,7 @@ func StartReplication(ctx context.Context, cfg *config.Config, app *core.Core, z
 	e.Use(middleware.Recover())
 
 	recv := replication.NewReceiver(z.Pool(), servesResource(app))
-	client := replication.NewClient(m, cfg.ReplicationPort)
+	client := replication.NewClient(m, cfg.ReplicationPort, app.ReplicationPeers)
 	jobs := newJobs()
 
 	e.POST("/replication/bases/:dataset", func(c *echo.Context) error {
@@ -75,22 +75,35 @@ func StartReplication(ctx context.Context, cfg *config.Config, app *core.Core, z
 		if err := c.Bind(&body); err != nil {
 			return c.JSON(http.StatusBadRequest, map[string]string{"error": err.Error()})
 		}
-		dataset := body.Dataset
-		if dataset == "" {
-			latest, err := latestBase(c.Request().Context(), z, resource)
-			if err != nil {
-				return c.JSON(http.StatusNotFound, map[string]string{"error": err.Error()})
-			}
-			dataset = latest
+		r, ok := app.GetResource(resource)
+		if !ok {
+			return c.JSON(http.StatusNotFound, map[string]string{"error": "no such resource"})
 		}
+
+		// The name sent is the pool's, not the request's: the request only
+		// selects among this resource's finished bases.
+		dataset, err := chooseBase(c.Request().Context(), z, resource, body.Dataset)
+		if err != nil {
+			status := http.StatusInternalServerError
+			if errors.Is(err, errNoBase) {
+				status = http.StatusNotFound
+			}
+			return c.JSON(status, map[string]string{"error": err.Error()})
+		}
+
+		// A scheduler may choose which peers, but only among the configured
+		// ones. The client enforces this again on every push; checking here
+		// as well turns a bad target into a 400 rather than a failed job.
 		targets := body.Targets
 		if len(targets) == 0 {
-			r, ok := app.GetResource(resource)
-			if !ok {
-				return c.JSON(http.StatusNotFound, map[string]string{"error": "no such resource"})
-			}
 			targets = r.ReplicateTo
 		}
+		for _, t := range targets {
+			if _, err := client.ResolvePeer(t); err != nil {
+				return c.JSON(http.StatusBadRequest, map[string]string{"error": err.Error()})
+			}
+		}
+
 		id := jobs.start(func(ctx context.Context, report func(replication.Progress)) error {
 			return replication.PushAll(ctx, client, z.Pool(), dataset, targets, report)
 		})
@@ -152,23 +165,51 @@ func replicationError(c *echo.Context, err error, ok any) error {
 	}
 }
 
-func latestBase(ctx context.Context, z *zfs.ZFS, resource string) (string, error) {
+// errNoBase is a request for a base that is not there to send.
+var errNoBase = errors.New("no such base")
+
+// chooseBase picks the base to push for a resource: the one requested, or the
+// newest when none is. Either way it has to be a base of exactly that resource
+// and one that finished, which is to say one that has its @snap.
+//
+// Both conditions used to be missing. The resource was matched as a name
+// prefix, so "postgres-irma" also matched postgres-irma-v3's bases. And a base
+// left by a failed restore has no snapshot but the newest timestamp, so it was
+// the one picked, and the push then failed on the missing @snap.
+func chooseBase(ctx context.Context, z *zfs.ZFS, resource, requested string) (string, error) {
 	lst, err := z.Load(ctx)
 	if err != nil {
 		return "", err
 	}
-	rx, err := regexp.Compile("^zdap-" + regexp.QuoteMeta(resource) + "-base-")
-	if err != nil {
-		return "", err
+	var snaps []string
+	for _, s := range lst.Snaps() {
+		snaps = append(snaps, s.Name)
 	}
+	return pickBase(lst.Bases(), snaps, resource, requested)
+}
+
+// pickBase is chooseBase without the pool, so the choice can be tested.
+func pickBase(bases, snaps []string, resource, requested string) (string, error) {
+	finished := map[string]bool{}
+	for _, s := range snaps {
+		finished[strings.TrimSuffix(s, "@snap")] = true
+	}
+
 	var found []string
-	for _, b := range lst.Bases() {
-		if rx.MatchString(b) {
-			found = append(found, b)
+	for _, b := range bases {
+		if res, ok := replication.ParseBaseName(b); !ok || res != resource || !finished[b] {
+			continue
 		}
+		if requested != "" && b == requested {
+			return b, nil
+		}
+		found = append(found, b)
+	}
+	if requested != "" {
+		return "", fmt.Errorf("%w: %q is not a finished base of resource %q", errNoBase, requested, resource)
 	}
 	if len(found) == 0 {
-		return "", fmt.Errorf("no bases for resource %q", resource)
+		return "", fmt.Errorf("%w: no finished bases for resource %q", errNoBase, resource)
 	}
 	sort.Strings(found)
 	return found[len(found)-1], nil

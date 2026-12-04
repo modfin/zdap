@@ -54,7 +54,7 @@ func main() {
 			return err
 		}
 		if tlsMaterial != nil {
-			cl := replication.NewClient(tlsMaterial, cfg.ReplicationPort)
+			cl := replication.NewClient(tlsMaterial, cfg.ReplicationPort, app.ReplicationPeers)
 			pool := z.Pool()
 			app.SetReplicator(func(ctx context.Context, dataset string, targets []string) error {
 				return replication.PushAll(ctx, cl, pool, dataset, targets, nil)
@@ -62,7 +62,7 @@ func main() {
 		}
 		// Wiring it here rather than in `serve` means a base built from the CLI
 		// replicates too, which is why the TLS paths belong in zdapd_env.
-		if err := checkReplicationConfig(app, tlsMaterial); err != nil {
+		if err := checkReplicationConfig(app, tlsMaterial, cfg.ReplicationPort); err != nil {
 			return err
 		}
 		return nil
@@ -638,7 +638,20 @@ func reloadOnSIGHUP(ctx context.Context, app *core.Core) {
 // checkReplicationConfig refuses a configuration that asks for replication it
 // cannot perform. A resource listing replicate_to on a node without TLS would
 // otherwise build its base and quietly keep it to itself.
-func checkReplicationConfig(app *core.Core, m *config.TLSMaterial) error {
+func checkReplicationConfig(app *core.Core, m *config.TLSMaterial, defaultPort int) error {
+	// A malformed entry would otherwise only show up when a push to it is
+	// refused, hours after the restore it was meant to follow.
+	for _, name := range app.GetResourcesNames() {
+		r, ok := app.GetResource(name)
+		if !ok {
+			continue
+		}
+		for _, p := range r.ReplicateTo {
+			if _, err := replication.ParsePeer(p, defaultPort); err != nil {
+				return fmt.Errorf("resource %s: replicate_to: %w", name, err)
+			}
+		}
+	}
 	if m != nil {
 		return nil
 	}

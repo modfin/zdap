@@ -7,11 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"os/exec"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -35,6 +33,11 @@ type Client struct {
 	http        *http.Client
 	defaultPort int
 
+	// peers lists the peers this node may push to, as configured. It is a
+	// function rather than a slice so that it follows resource reloads: a peer
+	// added to or removed from replicate_to takes effect without a restart.
+	peers func() []string
+
 	// inFlight serialises pushes per (peer, dataset). Two sends of the same
 	// base to the same peer at once fight over one `zfs recv`, and the loser
 	// fails -- observed when a retry was issued while the previous attempt was
@@ -44,7 +47,10 @@ type Client struct {
 	inFlight map[string]struct{}
 }
 
-func NewClient(m *config.TLSMaterial, defaultPort int) *Client {
+// NewClient makes a client that will push only to the peers that peers
+// returns. Every target is matched against that list before a connection is
+// opened, whoever asked for the push.
+func NewClient(m *config.TLSMaterial, defaultPort int, peers func() []string) *Client {
 	return &Client{
 		http: &http.Client{
 			Transport: &http.Transport{TLSClientConfig: m.ClientTLS()},
@@ -52,6 +58,7 @@ func NewClient(m *config.TLSMaterial, defaultPort int) *Client {
 			// Cancellation comes from the caller's context instead.
 		},
 		defaultPort: defaultPort,
+		peers:       peers,
 		inFlight:    map[string]struct{}{},
 	}
 }
@@ -73,16 +80,12 @@ func (c *Client) end(key string) {
 	delete(c.inFlight, key)
 }
 
-func (c *Client) endpoint(peer, path string) string {
-	host := peer
-	if _, _, err := net.SplitHostPort(peer); err != nil {
-		host = net.JoinHostPort(peer, strconv.Itoa(c.defaultPort))
-	}
-	return "https://" + host + path
-}
-
-func basePath(dataset string) string {
-	return "/replication/bases/" + url.PathEscape(dataset)
+// baseURL is where a base is pushed on a peer. addr is a resolved peer address
+// and dataset a validated base name, so neither can add to the URL beyond the
+// host and the one path segment they stand for; url.URL escapes the rest.
+func baseURL(addr, dataset, suffix string) string {
+	u := url.URL{Scheme: "https", Host: addr, Path: "/replication/bases/" + dataset + suffix}
+	return u.String()
 }
 
 // Push sends a base and its snapshot to a peer.
@@ -91,18 +94,22 @@ func basePath(dataset string) string {
 // continues from there. `zfs send -t` takes no stream flags of its own — the
 // token already encodes how the original stream was produced — which is why the
 // two argument lists differ so much.
-func (c *Client) Push(ctx context.Context, peer, pool, dataset string, report func(Progress)) error {
+func (c *Client) Push(ctx context.Context, target, pool, dataset string, report func(Progress)) error {
 	if _, ok := ParseBaseName(dataset); !ok {
 		return fmt.Errorf("refusing to send %q: not a base dataset name", dataset)
 	}
+	peer, addr, err := c.resolvePeer(target)
+	if err != nil {
+		return fmt.Errorf("refusing to send %s: %w", dataset, err)
+	}
 
-	key := peer + "|" + dataset
+	key := addr + "|" + dataset
 	if !c.begin(key) {
 		return fmt.Errorf("already replicating %s to %s", dataset, peer)
 	}
 	defer c.end(key)
 
-	token, err := c.resumeToken(ctx, peer, dataset)
+	token, err := c.resumeToken(ctx, addr, dataset)
 	if err != nil {
 		return fmt.Errorf("could not ask %s for a resume token: %w", peer, err)
 	}
@@ -121,12 +128,11 @@ func (c *Client) Push(ctx context.Context, peer, pool, dataset string, report fu
 		//     receiving node which resource a base belongs to
 		args = []string{"send", "-L", "-c", "-p", "-V", "-P", Path(pool, SnapshotOf(dataset))}
 	}
-	return c.stream(ctx, peer, dataset, args, report)
+	return c.stream(ctx, peer, addr, dataset, args, report)
 }
 
-func (c *Client) resumeToken(ctx context.Context, peer, dataset string) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		c.endpoint(peer, basePath(dataset)+"/resume"), nil)
+func (c *Client) resumeToken(ctx context.Context, addr, dataset string) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL(addr, dataset, "/resume"), nil)
 	if err != nil {
 		return "", err
 	}
@@ -149,7 +155,7 @@ func (c *Client) resumeToken(ctx context.Context, peer, dataset string) (string,
 }
 
 // stream runs zfs send and posts its stdout to the peer as the request body.
-func (c *Client) stream(ctx context.Context, peer, dataset string, args []string, report func(Progress)) error {
+func (c *Client) stream(ctx context.Context, peer, addr, dataset string, args []string, report func(Progress)) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -188,7 +194,7 @@ func (c *Client) stream(ctx context.Context, peer, dataset string, args []string
 		defer emit() // one final reading after the stream ends
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint(peer, basePath(dataset)), buffered)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL(addr, dataset, ""), buffered)
 	if err != nil {
 		cancel()
 		_ = cmd.Wait()

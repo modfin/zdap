@@ -493,6 +493,24 @@ func (c *Core) GetResource(resourceName string) (internal.Resource, bool) {
 	return c.getResource(resourceName)
 }
 
+// ReplicationPeers lists every peer any resource names in replicate_to, as
+// written there. The replication client pushes to these and nothing else, and
+// reads them per push, so a reload that adds or drops a peer takes effect
+// without a restart.
+func (c *Core) ReplicationPeers() []string {
+	seen := map[string]bool{}
+	var peers []string
+	for _, r := range c.set().list {
+		for _, p := range r.ReplicateTo {
+			if !seen[p] {
+				seen[p] = true
+				peers = append(peers, p)
+			}
+		}
+	}
+	return peers
+}
+
 // HasResource reports whether this node is configured for a resource. The
 // replication listener uses it to decide what a peer may push: a peer
 // certificate proves who is sending, not what.
