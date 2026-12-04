@@ -24,6 +24,13 @@ func Test_ParseBaseName(t *testing.T) {
 		{"tank/secrets", "", false},
 		{"zdap-postgres-carrel-base-nonsense", "", false},
 		{"zdap--base-2026-11-22T10.54.02", "", false},
+		// a resource part that would leave its segment in a path or a URL
+		{"zdap-a/b-base-2026-11-22T10.54.02", "", false},
+		{"zdap-a/../b-base-2026-11-22T10.54.02", "", false},
+		{"zdap-a?x=1-base-2026-11-22T10.54.02", "", false},
+		{"zdap-a#b-base-2026-11-22T10.54.02", "", false},
+		{"zdap-a%2Fb-base-2026-11-22T10.54.02", "", false},
+		{"zdap-a b-base-2026-11-22T10.54.02", "", false},
 		{"", "", false},
 	} {
 		resource, ok := ParseBaseName(tc.in)

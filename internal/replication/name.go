@@ -11,7 +11,12 @@ import (
 // baseName matches "zdap-<resource>-base-<timestamp>". The resource part is
 // greedy because resource names contain hyphens (postgres-irma-v3); it stops at
 // the last "-base-", which no resource name contains.
-var baseName = regexp.MustCompile(`^zdap-(.+)-base-(\d{4}-\d{2}-\d{2}T\d{2}\.\d{2}\.\d{2})$`)
+//
+// It is limited to letters, digits, dots, underscores and hyphens. The name
+// becomes a ZFS dataset path on both nodes and a path segment in the push URL,
+// and with any character allowed "zdap-a/b-base-..." named a dataset nested
+// somewhere else in the pool and still parsed.
+var baseName = regexp.MustCompile(`^zdap-([A-Za-z0-9][A-Za-z0-9._-]*)-base-(\d{4}-\d{2}-\d{2}T\d{2}\.\d{2}\.\d{2})$`)
 
 // ParseBaseName returns the resource encoded in a base dataset name.
 //
