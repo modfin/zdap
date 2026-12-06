@@ -35,7 +35,9 @@ func StartReplication(ctx context.Context, cfg *config.Config, app *core.Core, z
 	// something malformed.
 	e.Use(middleware.Recover())
 
-	recv := replication.NewReceiver(z.Pool(), servesResource(app))
+	// A received base is only used once the pool runs, so tell it, as a build
+	// on this node does.
+	recv := replication.NewReceiver(z.Pool(), servesResource(app), app.TriggerClonePool)
 	client := replication.NewClient(m, cfg.ReplicationPort, app.ReplicationPeers)
 	jobs := newJobs()
 

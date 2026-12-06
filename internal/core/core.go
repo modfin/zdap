@@ -178,11 +178,7 @@ func (c *Core) applyLocked() error {
 		id, err := newCron.AddFunc(r.Cron, func() {
 			fmt.Println("[CRON] Starting cron job to create", r.Name, "base resource")
 			dataset, err := bases.CreateBaseAndSnap(c.configDir, r, c.docker, c.z, func() {
-				// Looked up when the job runs rather than captured here: a
-				// reload may have replaced the pool in the meantime.
-				if pool := c.poolFor(r.Name); pool != nil {
-					pool.TriggerGC()
-				}
+				c.TriggerClonePool(r.Name)
 			})
 			if err != nil {
 				fmt.Println("[CRON] Error: could not run cronjob to create base,", err)
@@ -264,6 +260,18 @@ func (c *Core) syncClonePools(set *resourceSet) {
 		fmt.Println("[POOL]", name, "no longer wants a clone pool, stopping it")
 		pool.Stop()
 		delete(c.clonePools, name)
+	}
+}
+
+// TriggerClonePool asks a resource's clone pool to run now rather than at its
+// next hourly pass, for when a new base has arrived. Does nothing for a
+// resource without a pool.
+//
+// The pool is looked up at the call rather than captured earlier, because a
+// reload may have replaced it in the meantime.
+func (c *Core) TriggerClonePool(resource string) {
+	if pool := c.poolFor(resource); pool != nil {
+		pool.TriggerGC()
 	}
 }
 
@@ -565,9 +573,7 @@ func (c *Core) CreateBaseAndSnap(ctx context.Context, resourceName string, useEx
 		return c.z.SnapDataset(latestBase, r.Name, t)
 	}
 	dataset, err := bases.CreateBaseAndSnap(c.configDir, r, c.docker, c.z, func() {
-		if pool := c.poolFor(resourceName); pool != nil {
-			pool.TriggerGC()
-		}
+		c.TriggerClonePool(resourceName)
 	})
 	if err != nil {
 		return err

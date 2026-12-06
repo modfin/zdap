@@ -3,6 +3,8 @@ package replication
 import (
 	"context"
 	"errors"
+	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -14,6 +16,8 @@ import (
 func Test_Recv_refusesUnauthorizedDatasets(t *testing.T) {
 	r := NewReceiver("zdap/databases", func(resource string) bool {
 		return resource == "postgres-app"
+	}, func(resource string) {
+		t.Errorf("a refused dataset was reported as received (%s)", resource)
 	})
 
 	for name, dataset := range map[string]string{
@@ -34,7 +38,7 @@ func Test_Recv_refusesUnauthorizedDatasets(t *testing.T) {
 }
 
 func Test_ResumeToken_refusesUnauthorizedDatasets(t *testing.T) {
-	r := NewReceiver("zdap/databases", func(string) bool { return false })
+	r := NewReceiver("zdap/databases", func(string) bool { return false }, nil)
 
 	_, err := r.ResumeToken(context.Background(), "zdap-postgres-app-base-2026-11-22T10.54.02")
 	var rejected *Rejected
@@ -51,7 +55,7 @@ func Test_ResumeToken_refusesUnauthorizedDatasets(t *testing.T) {
 // only that the failure is NOT a *Rejected -- naming the exact zfs command
 // would tie the test to whether zfs is installed on the machine running it.
 func Test_Recv_authorizedNameReachesZfs(t *testing.T) {
-	r := NewReceiver("zdap/databases", func(string) bool { return true })
+	r := NewReceiver("zdap/databases", func(string) bool { return true }, nil)
 
 	err := r.Recv(context.Background(), "zdap-postgres-app-base-2026-11-22T10.54.02", strings.NewReader(""))
 	if err == nil {
@@ -64,13 +68,8 @@ func Test_Recv_authorizedNameReachesZfs(t *testing.T) {
 	}
 }
 
-// NOTE: the idempotent path -- receiving a base this node already holds and
-// reporting success -- cannot be covered here, because it needs a real dataset
-// to exist. It is the behaviour that stops a transient failure after a
-// successful receive from wedging that base forever, so it belongs in the
-// integration pass against a real pool.
 func Test_alreadyComplete_unknownDatasetIsNotComplete(t *testing.T) {
-	r := NewReceiver("zdap/databases", func(string) bool { return true })
+	r := NewReceiver("zdap/databases", func(string) bool { return true }, nil)
 
 	complete, err := r.alreadyComplete(context.Background(), "zdap-postgres-nope-base-2026-11-22T10.54.02")
 	if err != nil {
@@ -78,5 +77,128 @@ func Test_alreadyComplete_unknownDatasetIsNotComplete(t *testing.T) {
 	}
 	if complete {
 		t.Error("an unknown dataset reported as complete")
+	}
+}
+
+// fakeZfs stands in for the zfs commands a receive runs.
+type fakeZfs struct {
+	exists  bool   // whether `zfs list` finds the dataset
+	token   string // what `zfs get receive_resume_token` prints
+	recvErr string // when set, `zfs recv` fails printing this
+
+	ran      []string        // the subcommands run, in order
+	received strings.Builder // what `zfs recv` read from its stdin
+}
+
+func (f *fakeZfs) install(t *testing.T) {
+	t.Helper()
+	prev := zfsCommand
+	zfsCommand = func(ctx context.Context, args ...string) *exec.Cmd {
+		f.ran = append(f.ran, args[0])
+		switch args[0] {
+		case "list":
+			if f.exists {
+				return exec.CommandContext(ctx, "true")
+			}
+			return exec.CommandContext(ctx, "sh", "-c", `echo "cannot open: dataset does not exist" >&2; exit 1`)
+		case "get":
+			return exec.CommandContext(ctx, "echo", f.token)
+		case "recv":
+			if f.recvErr != "" {
+				return exec.CommandContext(ctx, "sh", "-c", `cat >/dev/null; echo "$1" >&2; exit 1`, "sh", f.recvErr)
+			}
+			cmd := exec.CommandContext(ctx, "cat")
+			cmd.Stdout = &f.received
+			return cmd
+		}
+		t.Errorf("unexpected zfs call %q", args)
+		return exec.CommandContext(ctx, "false")
+	}
+	t.Cleanup(func() { zfsCommand = prev })
+}
+
+// receive runs one Recv of testBase, a base of postgres-shop-v2, against f and returns the resources that
+// were reported as received.
+func receive(t *testing.T, f *fakeZfs) ([]string, error) {
+	t.Helper()
+	f.install(t)
+	var got []string
+	r := NewReceiver("zdap/databases", func(string) bool { return true },
+		func(resource string) { got = append(got, resource) })
+	err := r.Recv(context.Background(), testBase, strings.NewReader("stream"))
+	return got, err
+}
+
+// The clone pool only picks up a base when it runs, so a new base has to be
+// reported or the pool keeps handing out clones of the old one for up to an
+// hour.
+func Test_Recv_reportsTheResourceOfANewBase(t *testing.T) {
+	f := &fakeZfs{token: "-"}
+	got, err := receive(t, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got, []string{"postgres-shop-v2"}) {
+		t.Errorf("reported %q, want the resource once", got)
+	}
+	if !slices.Contains(f.ran, "recv") {
+		t.Errorf("zfs ran %q, want a recv", f.ran)
+	}
+}
+
+// A complete base is not received again but is still reported: the push that
+// delivered it may have failed after the data landed, before anything was told.
+func Test_Recv_reportsABaseAlreadyHere(t *testing.T) {
+	f := &fakeZfs{exists: true, token: "-"}
+	got, err := receive(t, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got, []string{"postgres-shop-v2"}) {
+		t.Errorf("reported %q, want the resource once", got)
+	}
+	if slices.Contains(f.ran, "recv") {
+		t.Errorf("zfs ran %q, want no recv for a base already here", f.ran)
+	}
+}
+
+// A dataset holding a resume token is a partial receive: it has to be resumed,
+// and it is only reported once that has finished.
+func Test_Recv_resumesAPartialBase(t *testing.T) {
+	f := &fakeZfs{exists: true, token: "1-abc-def"}
+	got, err := receive(t, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(f.ran, "recv") {
+		t.Errorf("zfs ran %q, want a recv to resume the partial base", f.ran)
+	}
+	if got := f.received.String(); got != "stream" {
+		t.Errorf("zfs recv read %q, want the stream", got)
+	}
+	if !slices.Equal(got, []string{"postgres-shop-v2"}) {
+		t.Errorf("reported %q, want the resource once", got)
+	}
+}
+
+func Test_Recv_doesNotReportAFailedReceive(t *testing.T) {
+	f := &fakeZfs{token: "-", recvErr: "cannot receive: out of space"}
+	got, err := receive(t, f)
+	if err == nil {
+		t.Fatal("want an error when zfs recv fails")
+	}
+	if !strings.Contains(err.Error(), "out of space") {
+		t.Errorf("error = %v, want what zfs printed", err)
+	}
+	if len(got) != 0 {
+		t.Errorf("reported %q for a receive that failed", got)
+	}
+}
+
+func Test_Recv_withoutACallback(t *testing.T) {
+	(&fakeZfs{token: "-"}).install(t)
+	r := NewReceiver("zdap/databases", func(string) bool { return true }, nil)
+	if err := r.Recv(context.Background(), testBase, strings.NewReader("stream")); err != nil {
+		t.Fatal(err)
 	}
 }
