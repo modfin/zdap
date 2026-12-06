@@ -10,7 +10,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/c2h5oh/datasize"
 	"github.com/modfin/henry/slicez"
 	"github.com/modfin/zdap"
 	"github.com/modfin/zdap/internal/utils"
@@ -84,8 +83,8 @@ func (p *k8sp) attachNewClone(snapCreatedAt time.Time) *zdap.PublicClone {
 		mem := stat.FreeMem
 		load := stat.Load15
 
-		sum := math.Log2(float64(disk) / float64(datasize.GB) / 100.0) // more disk is good
-		sum += math.Log2(float64(mem) / float64(datasize.GB))          // more ram is good
+		sum := math.Log2(float64(disk) / float64(utils.GB) / 100.0) // more disk is good
+		sum += math.Log2(float64(mem) / float64(utils.GB))          // more ram is good
 		if clones > 0 {
 			sum -= math.Log2(float64(clones)) // fewer clones is good
 		}
