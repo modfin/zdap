@@ -56,8 +56,8 @@ func Test_list_filtersByState(t *testing.T) {
 	assert.Empty(t, r.list("failed"))
 }
 
-// Nothing removed finished jobs before, so a daemon replicating nightly
-// accumulated them for its whole lifetime.
+// Finished jobs are pruned, so a daemon replicating nightly does not
+// accumulate them for its whole lifetime.
 func Test_prune_boundsFinishedJobs(t *testing.T) {
 	r := newJobs()
 	for range keepFinished + 25 {

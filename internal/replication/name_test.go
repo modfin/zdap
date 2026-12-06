@@ -12,17 +12,17 @@ func Test_ParseBaseName(t *testing.T) {
 		resource string
 		ok       bool
 	}{
-		{"zdap-postgres-carrel-base-2026-11-22T10.54.02", "postgres-carrel", true},
+		{"zdap-postgres-app-base-2026-11-22T10.54.02", "postgres-app", true},
 		// resource names contain hyphens
-		{"zdap-postgres-irma-v3-base-2026-11-22T04.07.40", "postgres-irma-v3", true},
+		{"zdap-postgres-shop-v2-base-2026-11-22T04.07.40", "postgres-shop-v2", true},
 
 		// everything below must be refused: these are what a hostile or
 		// confused peer would send to get a dataset created somewhere else.
-		{"zdap-postgres-carrel-base-2026-11-22T10.54.02-clone-2026-11-22T11.00.00.abc", "", false},
-		{"zdap-postgres-carrel-base-2026-11-22T10.54.02@snap", "", false},
+		{"zdap-postgres-app-base-2026-11-22T10.54.02-clone-2026-11-22T11.00.00.abc", "", false},
+		{"zdap-postgres-app-base-2026-11-22T10.54.02@snap", "", false},
 		{"../../etc/passwd", "", false},
 		{"tank/secrets", "", false},
-		{"zdap-postgres-carrel-base-nonsense", "", false},
+		{"zdap-postgres-app-base-nonsense", "", false},
 		{"zdap--base-2026-11-22T10.54.02", "", false},
 		// a resource part that would leave its segment in a path or a URL
 		{"zdap-a/b-base-2026-11-22T10.54.02", "", false},

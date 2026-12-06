@@ -30,13 +30,12 @@ There are three components to `zdap`
 
 ## Dependency
 * `zfs`
-* `zfs dev`
 * `docker`
 
 ## zfs dependency  
 Install zfs
 ```bash 
-apt-get install zfsutils-linux libzfslinux-dev
+apt-get install zfsutils-linux
 ```
 
 Setting up a pool for zdap to use for storing the databases

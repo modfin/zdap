@@ -10,18 +10,15 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
-
-	"github.com/modfin/zdap/internal/zfs/zfsstat"
 )
 
-// This is what replaced go-libzfs on the read path: a zfs channel program runs
-// inside the kernel in one transaction and returns only what was asked for, so
-// a listing costs one ioctl instead of a dataset handle and a full property
-// table load per dataset. See bench/README.md for the numbers.
+// The read path uses zfs channel programs: a program runs inside the kernel in
+// one transaction and returns only what was asked for, so a listing costs one
+// ioctl rather than a dataset handle and a full property load per dataset.
 //
 // Channel programs require root. zdapd already runs as root because it mounts
-// datasets, so that is not a new requirement, but it does mean these paths
-// cannot be exercised by an unprivileged process.
+// datasets, but it does mean these paths cannot be exercised by an
+// unprivileged process.
 
 const (
 	// zcpInstructionLimit caps how much work a program may do. The ZFS default
@@ -94,9 +91,6 @@ func channelProgram[T any](ctx context.Context, pool, program string, args []str
 		pool, name, "--",
 	}
 	argv = append(argv, args...)
-
-	zfsstat.Inc(zfsstat.OpChannelProgram)
-	zfsstat.Add(zfsstat.VolKernelIoctls, zfsstat.IoctlsPerChannelProgram)
 
 	stdout, stderr, runErr := execZfs(ctx, argv...)
 

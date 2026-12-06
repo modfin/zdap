@@ -38,8 +38,8 @@ func TestPoolName(t *testing.T) {
 
 func TestListNamesStripsThePoolPrefix(t *testing.T) {
 	args := stubZfs(t, `{"return": {
-		"zdap/1/databases/zdap-postgres-boris-base-2026-11-14T11.23.49": {"name": "zdap/1/databases/zdap-postgres-boris-base-2026-11-14T11.23.49"},
-		"zdap/1/databases/zdap-postgres-boris-base-2026-11-14T11.23.49@snap": {"name": "zdap/1/databases/zdap-postgres-boris-base-2026-11-14T11.23.49@snap"},
+		"zdap/1/databases/zdap-postgres-app-base-2026-11-14T11.23.49": {"name": "zdap/1/databases/zdap-postgres-app-base-2026-11-14T11.23.49"},
+		"zdap/1/databases/zdap-postgres-app-base-2026-11-14T11.23.49@snap": {"name": "zdap/1/databases/zdap-postgres-app-base-2026-11-14T11.23.49@snap"},
 		"zdap/1/databases": {"name": "zdap/1/databases"},
 		"zdap/somewhere-else": {"name": "zdap/somewhere-else"}
 	}}`, "", nil)
@@ -52,8 +52,8 @@ func TestListNamesStripsThePoolPrefix(t *testing.T) {
 
 	names := lst.Names()
 	want := []string{
-		"zdap-postgres-boris-base-2026-11-14T11.23.49",
-		"zdap-postgres-boris-base-2026-11-14T11.23.49@snap",
+		"zdap-postgres-app-base-2026-11-14T11.23.49",
+		"zdap-postgres-app-base-2026-11-14T11.23.49@snap",
 	}
 	if !reflect.DeepEqual(names, want) {
 		t.Errorf("names = %q, want %q", names, want)
@@ -145,9 +145,9 @@ func TestChannelProgramReportsUndecodableOutput(t *testing.T) {
 
 func TestNameMatchers(t *testing.T) {
 	const (
-		base  = "zdap-postgres-boris-base-2026-11-14T11.23.49"
-		snap  = "zdap-postgres-boris-base-2026-11-14T11.23.49@snap"
-		clone = "zdap-postgres-boris-base-2026-11-14T11.23.49-clone-2026-11-14T12.01.02.abc"
+		base  = "zdap-postgres-app-base-2026-11-14T11.23.49"
+		snap  = "zdap-postgres-app-base-2026-11-14T11.23.49@snap"
+		clone = "zdap-postgres-app-base-2026-11-14T11.23.49-clone-2026-11-14T12.01.02.abc"
 	)
 
 	for _, tc := range []struct {

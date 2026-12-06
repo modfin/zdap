@@ -5,19 +5,14 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-
-	"github.com/modfin/zdap/internal/zfs/zfsstat"
 )
 
 // getProps reads named properties off one dataset.
 //
 // ZFS prints "-" for a property that is not set, which is returned as the
-// empty string: nothing zdap stores is legitimately "-", and writing that
-// through to a clone is how a missing zdap:resource used to become a literal
-// dash on the new dataset.
+// empty string: nothing zdap stores is legitimately "-", and copying it onto
+// a clone would turn a missing zdap:resource into a literal dash.
 func (z *ZFS) getProps(ctx context.Context, dataset string, props ...string) (map[string]string, error) {
-	zfsstat.Inc(zfsstat.OpZfsGet)
-
 	stdout, stderr, err := execZfs(ctx, "get", "-H", "-o", "property,value", strings.Join(props, ","), dataset)
 	if err != nil {
 		return nil, fmt.Errorf("could not read properties of %s: %w: %s", dataset, err, zcpMessage(stderr, stdout))
@@ -39,9 +34,8 @@ func (z *ZFS) getProps(ctx context.Context, dataset string, props ...string) (ma
 
 // mountedPath returns where a dataset is mounted, and fails if it is not.
 //
-// zfs create and zfs clone mount the new filesystem themselves, where the
-// libzfs path had to call Mount explicitly. Reading it back is still worth it:
-// the mount is what the database container binds, so a dataset that is not
+// zfs create and zfs clone mount the new filesystem themselves. Reading the
+// mount back is still worth it: the mount is what the database container binds, so a dataset that is not
 // mounted is of no use to anyone and should fail here rather than at container
 // start.
 func (z *ZFS) mountedPath(ctx context.Context, dataset string) (string, error) {

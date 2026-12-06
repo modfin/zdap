@@ -172,10 +172,10 @@ var errNoBase = errors.New("no such base")
 // newest when none is. Either way it has to be a base of exactly that resource
 // and one that finished, which is to say one that has its @snap.
 //
-// Both conditions used to be missing. The resource was matched as a name
-// prefix, so "postgres-irma" also matched postgres-irma-v3's bases. And a base
-// left by a failed restore has no snapshot but the newest timestamp, so it was
-// the one picked, and the push then failed on the missing @snap.
+// Matching the resource as a name prefix would let "postgres-shop" pick up
+// postgres-shop-v2's bases. And a base left by a failed restore has no
+// snapshot but may have the newest timestamp, so picking by name alone would
+// push a base that cannot be sent.
 func chooseBase(ctx context.Context, z *zfs.ZFS, resource, requested string) (string, error) {
 	lst, err := z.Load(ctx)
 	if err != nil {
@@ -267,9 +267,9 @@ func (r *jobRegistry) start(fn func(context.Context, func(replication.Progress))
 	return id
 }
 
-// keepFinished caps how many completed jobs are remembered. Nothing removed
-// them before, so a daemon replicating nightly accumulated them for its whole
-// lifetime. Running jobs are never pruned.
+// keepFinished caps how many completed jobs are remembered, so a daemon
+// replicating nightly does not accumulate them for its whole lifetime. Running
+// jobs are never pruned.
 const keepFinished = 100
 
 // prune drops the oldest finished jobs once there are more than keepFinished.

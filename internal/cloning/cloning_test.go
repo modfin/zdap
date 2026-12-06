@@ -8,7 +8,7 @@ import (
 )
 
 func TestRuntimeFor(t *testing.T) {
-	// The resource file has since moved jamboree to another image and path.
+	// The resource file has since moved the resource to another image and path.
 	r := internal.Resource{Docker: internal.Docker{
 		Image:  "timescale/timescaledb-ha:pg15.4-ts2.12.0",
 		Volume: "/home/postgres/pgdata/data",

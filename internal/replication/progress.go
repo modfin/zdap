@@ -22,9 +22,8 @@ type Progress struct {
 	Dataset string `json:"dataset"`
 	Sent    int64  `json:"sent"`
 	// Total is what `zfs send -P` estimated before the stream started, not a
-	// measured figure: the 117 GB trade base reported 127,167,190,064 and
-	// actually sent 127,882,641,408, 0.56% more. Named for what it is so a
-	// caller does not treat it as exact.
+	// measured figure, and the bytes actually sent can come out slightly
+	// higher. Named for what it is so a caller does not treat it as exact.
 	Total   int64     `json:"total_estimated,omitempty"`
 	Rate    int64     `json:"rate_bytes_per_sec"`
 	Updated time.Time `json:"updated"`
@@ -33,7 +32,7 @@ type Progress struct {
 // Percent is -1 when the total is unknown, and never exceeds 100.
 //
 // Because Total is an estimate, a finished transfer can report slightly more
-// bytes than were predicted; a real run reached 100.5%. Clamping keeps the
+// bytes than were predicted. Clamping keeps the
 // field meaningful for anything that drives a progress bar or a timeout off it.
 func (p Progress) Percent() float64 {
 	if p.Total <= 0 {

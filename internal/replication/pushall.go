@@ -15,14 +15,13 @@ type Pusher interface {
 
 // PushAll sends a base to every target at once.
 //
-// Parallel rather than sequential for two reasons. The link is far faster than
-// a single stream -- 10 GbE against a source read of roughly 250-475 MB/s --
-// so one send at a time leaves most of the network idle. More importantly, the
+// Parallel rather than sequential for two reasons. A fast link usually
+// outruns a single stream, which is bounded by how fast the source pool reads,
+// so one send at a time leaves much of the network idle. More importantly, the
 // sends share the source's ARC: run together they read each block from disk
-// about once and the second stream is served from cache, where run in sequence
-// a base larger than the free ARC is read from disk again for every peer. On a
-// 118 GB jamboree that is the difference between one pass over the platters and
-// one per target, at a time when the pool is already busy restoring.
+// about once and the other streams are served from cache, where run in sequence
+// a base larger than the free ARC is read from disk again for every peer, at a
+// time when the pool may already be busy restoring.
 //
 // Every target is attempted even if an earlier one fails: one unreachable peer
 // should not stop the others. Errors come back joined, in target order rather

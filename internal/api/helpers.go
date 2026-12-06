@@ -84,8 +84,7 @@ func getSnaps(lst *zfs.Listing, owner string, resource string, app *core.Core) (
 		return nil, err
 	}
 
-	// Grouped once for the whole resource. This used to be a call per snapshot,
-	// each of which rebuilt the map from scratch off a full walk of the pool.
+	// Grouped once for the whole resource rather than once per snapshot.
 	cc, err := app.GetResourceClones(lst, resource)
 	if err != nil {
 		return nil, err

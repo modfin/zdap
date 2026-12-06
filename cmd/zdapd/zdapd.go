@@ -373,10 +373,8 @@ func main() {
 
 	if err != nil {
 		// Report on stderr and exit non-zero. zdapd's commands are driven by
-		// cron and by scripts, and until this exited 1 they had no way to tell
-		// a failed base creation from a successful one: the error was printed
-		// and the process still reported success. This is what the zdap client
-		// already does.
+		// cron and by scripts, which need to tell a failed base creation from a
+		// successful one. This is what the zdap client does too.
 		fmt.Fprintf(os.Stderr, "[Error] %v\n", err)
 		os.Exit(1)
 	}
@@ -524,7 +522,7 @@ func destroyClone(ctx context.Context, clone string, docker *client.Client, z *z
 // The channel program needs root, like the rest of zdapd, so this is the
 // quickest way to tell a permission problem from a broken program:
 //
-//	sudo env ZPOOL=zdap/1/databases CONFIG_DIR=/zdap/1/config go run ./cmd/zdapd check-zfs
+//	sudo env ZPOOL=<pool>/<dataset> CONFIG_DIR=<config dir> zdapd check-zfs
 func checkZFS(ctx context.Context, z *zfs.ZFS) error {
 	fmt.Println("== channel program: list datasets ==")
 	lst, err := z.Load(ctx)
@@ -587,9 +585,6 @@ func checkZFS(ctx context.Context, z *zfs.ZFS) error {
 		return fmt.Errorf("used + free (%d) does not add up to total (%d)", space.Used+space.Free, space.Total)
 	}
 
-	fmt.Println()
-	fmt.Println("both paths work; check the resource and created values above against")
-	fmt.Println("zfs get -r all " + z.Pool() + " before trusting them")
 	return nil
 }
 

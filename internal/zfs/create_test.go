@@ -45,7 +45,7 @@ func TestCreateSetsPropertiesAtCreation(t *testing.T) {
 	s.install(t)
 
 	path, err := NewZFS("zdap/1/databases").CreateDataset(
-		testBase, "postgres-trade", testCreation, Runtime{}, map[string]string{"recordsize": "64k"})
+		testBase, "postgres-ledger", testCreation, Runtime{}, map[string]string{"recordsize": "64k"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestCreateSetsPropertiesAtCreation(t *testing.T) {
 	// Written as part of creating the dataset, so a listing can never see a
 	// base without the resource it belongs to.
 	for _, tc := range []struct{ prop, want string }{
-		{PropResource, "postgres-trade"},
+		{PropResource, "postgres-ledger"},
 		{PropCreated, "2026-11-14T11.22.12"},
 		{"recordsize", "64k"},
 	} {
@@ -100,7 +100,7 @@ func TestCreateFailsWhenTheDatasetIsNotMounted(t *testing.T) {
 	s := &writeStub{state: "mounted\tno\nmountpoint\t-\n"}
 	s.install(t)
 
-	_, err := NewZFS("zdap/1/databases").CreateDataset(testBase, "postgres-trade", testCreation, Runtime{}, nil)
+	_, err := NewZFS("zdap/1/databases").CreateDataset(testBase, "postgres-ledger", testCreation, Runtime{}, nil)
 	if err == nil {
 		t.Fatal("want an error for a dataset that is not mounted")
 	}
@@ -113,7 +113,7 @@ func TestCreateReportsWhatZfsSaid(t *testing.T) {
 	s := &writeStub{err: errors.New("exit status 1"), stderr: "cannot create: out of space"}
 	s.install(t)
 
-	_, err := NewZFS("zdap/1/databases").CreateDataset(testBase, "postgres-trade", testCreation, Runtime{}, nil)
+	_, err := NewZFS("zdap/1/databases").CreateDataset(testBase, "postgres-ledger", testCreation, Runtime{}, nil)
 	if err == nil {
 		t.Fatal("want an error when zfs create fails")
 	}
@@ -126,12 +126,12 @@ func TestResourcePropertiesCannotOverrideZdapPropsOnCreate(t *testing.T) {
 	s := &writeStub{}
 	s.install(t)
 
-	_, err := NewZFS("zdap/1/databases").CreateDataset(testBase, "postgres-trade", testCreation, Runtime{},
+	_, err := NewZFS("zdap/1/databases").CreateDataset(testBase, "postgres-ledger", testCreation, Runtime{},
 		map[string]string{"zdap:resource": "something-else"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := opt(s.args, PropResource); got != "postgres-trade" {
+	if got, _ := opt(s.args, PropResource); got != "postgres-ledger" {
 		t.Errorf("%s = %q, want the resource the caller named", PropResource, got)
 	}
 }
@@ -140,7 +140,7 @@ func TestSnapshotCarriesTheBaseProperties(t *testing.T) {
 	s := &writeStub{}
 	s.install(t)
 
-	if err := NewZFS("zdap/1/databases").SnapDataset(testBase, "postgres-trade", testCreation); err != nil {
+	if err := NewZFS("zdap/1/databases").SnapDataset(testBase, "postgres-ledger", testCreation); err != nil {
 		t.Fatal(err)
 	}
 
@@ -149,7 +149,7 @@ func TestSnapshotCarriesTheBaseProperties(t *testing.T) {
 	}
 	// CloneDataset copies these onto a clone, and a Listing reports them for
 	// the snapshot itself.
-	if got, _ := opt(s.args, PropResource); got != "postgres-trade" {
+	if got, _ := opt(s.args, PropResource); got != "postgres-ledger" {
 		t.Errorf("%s = %q", PropResource, got)
 	}
 	if got, _ := opt(s.args, PropCreated); got != "2026-11-14T11.22.12" {
@@ -167,7 +167,7 @@ func TestSnapshotReportsWhatZfsSaid(t *testing.T) {
 	s := &writeStub{err: errors.New("exit status 1"), stderr: "dataset already exists"}
 	s.install(t)
 
-	err := NewZFS("zdap/1/databases").SnapDataset(testBase, "postgres-trade", testCreation)
+	err := NewZFS("zdap/1/databases").SnapDataset(testBase, "postgres-ledger", testCreation)
 	if err == nil {
 		t.Fatal("want an error when zfs snapshot fails")
 	}
@@ -183,7 +183,7 @@ func TestCreateRecordsTheRuntime(t *testing.T) {
 	s.install(t)
 
 	rt := Runtime{Image: "timescale/timescaledb:2.12.0-pg15", Volume: "/var/lib/postgresql/data"}
-	if _, err := NewZFS("zdap/1/databases").CreateDataset(testBase, "postgres-jamboree", testCreation, rt, nil); err != nil {
+	if _, err := NewZFS("zdap/1/databases").CreateDataset(testBase, "postgres-big", testCreation, rt, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := opt(s.args, PropImage); got != rt.Image {

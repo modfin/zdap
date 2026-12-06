@@ -7,8 +7,6 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
-
-	"github.com/modfin/zdap/internal/zfs/zfsstat"
 )
 
 // PoolSpace is the capacity of the pool a zdap dataset lives on, in bytes.
@@ -30,20 +28,9 @@ var execZpool = func(ctx context.Context, args ...string) (stdout, stderr []byte
 	return out.Bytes(), errb.Bytes(), err
 }
 
-// Space returns the pool's capacity in one call.
-//
-// This used to go through go-libzfs, as three separate Dataset.Pool() plus
-// Pool.VDevTree() round trips for three numbers off the same struct. That path
-// panics against ZFS 2.4.1: go-libzfs v2.22.1 sizes its pool property array for
-// an older ZFS, so Pool.ReloadProperties writes past the end of it
-// (index out of range [40] with length 37, zpool.go:529), which took down
-// GET /status. zpool list reports exactly the same vdev statistics, in one
-// call, without the version coupling.
+// Space returns the pool's capacity in one call to zpool list.
 func (z *ZFS) Space(ctx context.Context) (PoolSpace, error) {
 	pool := poolName(z.pool)
-
-	zfsstat.Inc(zfsstat.OpZpoolList)
-	zfsstat.Add(zfsstat.VolKernelIoctls, zfsstat.IoctlsPerZpoolList)
 
 	// -H drops the header and separates with tabs, -p prints exact byte counts
 	// rather than human readable ones.

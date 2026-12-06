@@ -22,7 +22,6 @@ func Start(cfg *config.Config, app *core.Core, z *zfs.ZFS) error {
 
 	e.Use(middleware.RequestLogger())
 	e.Use(middleware.RemoveTrailingSlash())
-	e.Use(zfsStatsMiddleware)
 
 	e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) error {
@@ -243,16 +242,14 @@ func Start(cfg *config.Config, app *core.Core, z *zfs.ZFS) error {
 		return app.ExpirePooledClone(resource, claimId)
 	})
 
-	registerZFSOpsRoutes(e)
-
 	fmt.Println("== Loaded Resources ==")
 	for _, r := range app.GetResourcesNames() {
 		fmt.Println(" -", r)
 	}
 	fmt.Println("== Starting Cron ==")
 	if err := app.Start(); err != nil {
-		// Previously printed and dropped, so a bad cron expression left the
-		// API serving with no schedules and nothing but a line in the log.
+		// Fatal rather than logged: a bad cron expression would otherwise leave
+		// the API serving with no schedules and nothing but a line in the log.
 		return fmt.Errorf("could not start cron, %w", err)
 	}
 

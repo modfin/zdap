@@ -78,9 +78,9 @@ func TestSpaceUsesOnlyTheFirstLine(t *testing.T) {
 // TestSpaceLive runs the real zpool command. Reading pool capacity does not
 // need root, so unlike the channel program paths this can be checked here.
 func TestSpaceLive(t *testing.T) {
-	pool := os.Getenv("ZDAP_BENCH_ZPOOL")
+	pool := os.Getenv("ZDAP_TEST_ZPOOL")
 	if pool == "" {
-		t.Skip("set ZDAP_BENCH_ZPOOL to a zdap pool, e.g. zdap/1/databases, to run this test")
+		t.Skip("set ZDAP_TEST_ZPOOL to a zdap pool, e.g. zdap/1/databases, to run this test")
 	}
 
 	space, err := NewZFS(pool).Space(context.Background())

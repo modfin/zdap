@@ -47,8 +47,8 @@ func ParsePeer(peer string, defaultPort int) (string, error) {
 //
 // It returns the configured entry, for messages and progress, and its address.
 // Both come from configuration rather than from the caller: the caller's string
-// only selects which configured peer is meant. "10.100.0.71" and
-// "10.100.0.71:<default port>" are the same peer, so they also share one
+// only selects which configured peer is meant. "192.0.2.1" and
+// "192.0.2.1:<default port>" are the same peer, so they also share one
 // in-flight slot rather than racing each other into the same `zfs recv`.
 func (c *Client) resolvePeer(target string) (name, addr string, err error) {
 	want, err := ParsePeer(target, c.defaultPort)
