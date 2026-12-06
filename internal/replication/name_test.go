@@ -2,8 +2,6 @@ package replication
 
 import (
 	"testing"
-
-	"github.com/stretchr/testify/assert"
 )
 
 func Test_ParseBaseName(t *testing.T) {
@@ -34,12 +32,17 @@ func Test_ParseBaseName(t *testing.T) {
 		{"", "", false},
 	} {
 		resource, ok := ParseBaseName(tc.in)
-		assert.Equal(t, tc.ok, ok, tc.in)
-		assert.Equal(t, tc.resource, resource, tc.in)
+		if ok != tc.ok || resource != tc.resource {
+			t.Errorf("ParseBaseName(%q) = %q, %t, want %q, %t", tc.in, resource, ok, tc.resource, tc.ok)
+		}
 	}
 }
 
 func Test_SnapshotOf_and_Path(t *testing.T) {
-	assert.Equal(t, "zdap-x-base-2026-01-01T00.00.00@snap", SnapshotOf("zdap-x-base-2026-01-01T00.00.00"))
-	assert.Equal(t, "zdap/databases/zdap-x", Path("zdap/databases", "zdap-x"))
+	if got, want := SnapshotOf("zdap-x-base-2026-01-01T00.00.00"), "zdap-x-base-2026-01-01T00.00.00@snap"; got != want {
+		t.Errorf("SnapshotOf = %q, want %q", got, want)
+	}
+	if got, want := Path("zdap/databases", "zdap-x"), "zdap/databases/zdap-x"; got != want {
+		t.Errorf("Path = %q, want %q", got, want)
+	}
 }

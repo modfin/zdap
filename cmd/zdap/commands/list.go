@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/c2h5oh/datasize"
 	"github.com/modfin/zdap"
 	"github.com/modfin/zdap/internal/utils"
 	"github.com/urfave/cli/v2"
@@ -320,13 +319,33 @@ func ListOrigins(c *cli.Context) error {
 			fmt.Printf("├ Resources: %s \n", strings.Join(stat.Resources, ", "))
 			fmt.Printf("├ Snaps: %d \n", stat.Snaps)
 			fmt.Printf("├ Clones: %d \n", stat.Clones)
-			fmt.Printf("├ Disk Used: %s \n", (datasize.ByteSize(stat.UsedDisk) * datasize.B).HumanReadable())
-			fmt.Printf("├ Disk Free: %s \n", (datasize.ByteSize(stat.FreeDisk) * datasize.B).HumanReadable())
-			fmt.Printf("├ Disk Total: %s \n", (datasize.ByteSize(stat.TotalDisk) * datasize.B).HumanReadable())
-			fmt.Printf("├ Mem Used: %s \n", (datasize.ByteSize(stat.UsedMem) * datasize.B).HumanReadable())
-			fmt.Printf("├ Mem Free: %s \n", (datasize.ByteSize(stat.FreeMem) * datasize.B).HumanReadable())
-			fmt.Printf("├ Mem Cached: %s \n", (datasize.ByteSize(stat.CachedMem) * datasize.B).HumanReadable())
-			fmt.Printf("├ Mem Total: %s \n", (datasize.ByteSize(stat.TotalMem) * datasize.B).HumanReadable())
+			fmt.Printf("├ Disk Used: %s \n", utils.HumanBytes(stat.UsedDisk))
+			fmt.Printf("├ Disk Free: %s \n", utils.HumanBytes(stat.FreeDisk))
+			fmt.Printf("├ Disk Total: %s \n", utils.HumanBytes(stat.TotalDisk))
+			fmt.Printf("├ Mem Used: %s \n", utils.HumanBytes(stat.UsedMem))
+			fmt.Printf("├ Mem Free: %s \n", utils.HumanBytes(stat.FreeMem))
+			fmt.Printf("├ Mem Cached: %s \n", utils.HumanBytes(stat.CachedMem))
+			fmt.Printf("├ Mem Total: %s \n", utils.HumanBytes(stat.TotalMem))
+			if stat.ArcMax > 0 { // older servers do not report the ARC
+				// The ARC is kernel memory, so it is part of Mem Used above.
+				// Its target shrinks towards the minimum when the kernel needs
+				// memory back, so on a warm host a target far below the max
+				// means the ARC has been squeezed.
+				// Compression covers only the cached data and metadata, not the
+				// headers and in-use decompressed copies that make up the rest
+				// of the size, so the compressed figure is shown as part of it.
+				arcSize := utils.HumanBytes(stat.ArcSize)
+				if stat.ArcCompressed > 0 {
+					arcSize += fmt.Sprintf(" (of which %s compressed data, %s uncompressed, %.2fx compression)",
+						utils.HumanBytes(stat.ArcCompressed), utils.HumanBytes(stat.ArcUncompressed),
+						float64(stat.ArcUncompressed)/float64(stat.ArcCompressed))
+				}
+				fmt.Printf("├ ARC Size: %s \n", arcSize)
+				fmt.Printf("├ ARC Target: %s (%.0f%% of max, min %s) \n",
+					utils.HumanBytes(stat.ArcTarget), 100*float64(stat.ArcTarget)/float64(stat.ArcMax), utils.HumanBytes(stat.ArcMin))
+				fmt.Printf("├ ARC Max: %s \n", utils.HumanBytes(stat.ArcMax))
+				fmt.Printf("├ ARC Reclaims: %d, throttles: %d (since ZFS was loaded) \n", stat.ArcReclaims, stat.ArcThrottles)
+			}
 			fmt.Printf("├ Load 1: %.2f \n", stat.Load1)
 			fmt.Printf("├ Load 5: %.2f \n", stat.Load5)
 			fmt.Printf("└ Load 15: %.2f \n", stat.Load15)

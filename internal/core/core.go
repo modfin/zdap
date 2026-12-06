@@ -23,10 +23,7 @@ import (
 	"github.com/modfin/zdap/internal/cloning"
 	"github.com/modfin/zdap/internal/servermodel"
 	"github.com/modfin/zdap/internal/zfs"
-	"github.com/patrickmn/go-cache"
 	"github.com/robfig/cron/v3"
-	cload "github.com/shirou/gopsutil/v3/load"
-	cmem "github.com/shirou/gopsutil/v3/mem"
 	"gopkg.in/yaml.v3"
 )
 
@@ -38,7 +35,13 @@ type Core struct {
 	networkAddress string
 	apiPort        int
 
-	ttlCache *cache.Cache
+	// containers caches the docker container list briefly, so a burst of
+	// API requests shares one ContainerList call. containersMu also makes
+	// concurrent callers wait for a single refresh rather than each making
+	// their own.
+	containersMu      sync.Mutex
+	containers        []container.Summary
+	containersFetched time.Time
 
 	// resources is the generation of the resource files currently in service.
 	// It is replaced wholesale and never written to in place, so a reader
@@ -98,7 +101,6 @@ func NewCore(configDir string, networkAddress string, apiPort int, docker *clien
 		configDir:      configDir,
 		networkAddress: networkAddress,
 		apiPort:        apiPort,
-		ttlCache:       cache.New(10*time.Second, time.Minute),
 		clonePools:     map[string]*clonepool.ClonePool{},
 	}
 
@@ -391,18 +393,35 @@ func (c *Core) GetResources() []internal.Resource {
 	return slices.Clone(c.set().list)
 }
 
-func (c *Core) GetCloneContainers(cloneName string) ([]container.Summary, error) {
+// containerListTTL is how long a container listing is reused.
+const containerListTTL = 2 * time.Second
 
-	cons, found := c.ttlCache.Get("current_containers")
-	if !found {
-		containers, err := c.docker.ContainerList(context.Background(), client.ContainerListOptions{})
-		if err != nil {
-			return nil, err
-		}
-		cons = containers.Items
-		c.ttlCache.Set("current_containers", cons, 2*time.Second)
+// listContainers returns the docker containers, reusing a listing younger than
+// containerListTTL. The returned slice is shared and must not be modified.
+func (c *Core) listContainers() ([]container.Summary, error) {
+	c.containersMu.Lock()
+	defer c.containersMu.Unlock()
+
+	if c.containers != nil && time.Since(c.containersFetched) < containerListTTL {
+		return c.containers, nil
 	}
-	containers := cons.([]container.Summary)
+	res, err := c.docker.ContainerList(context.Background(), client.ContainerListOptions{})
+	if err != nil {
+		return nil, err
+	}
+	items := res.Items
+	if items == nil {
+		items = []container.Summary{} // an empty listing is still a cached one
+	}
+	c.containers, c.containersFetched = items, time.Now()
+	return items, nil
+}
+
+func (c *Core) GetCloneContainers(cloneName string) ([]container.Summary, error) {
+	containers, err := c.listContainers()
+	if err != nil {
+		return nil, err
+	}
 
 	var cc []container.Summary
 	for _, c := range containers {
@@ -616,23 +635,36 @@ func (c *Core) ServerStatus(ctx context.Context) (zdap.ServerStatus, error) {
 	s.FreeDisk = space.Free
 	s.TotalDisk = space.Total
 
-	mem, err := cmem.VirtualMemory()
+	mem, err := readMemInfo()
 	if err != nil {
-		return s, fmt.Errorf("could not get VirtualMemory, %w", err)
+		return s, fmt.Errorf("could not get memory usage, %w", err)
 	}
-	load, err := cload.Avg()
+	load, err := readLoadAvg()
 	if err != nil {
 		return s, fmt.Errorf("could not get load, %w", err)
 	}
 
-	s.Load1 = load.Load1
-	s.Load5 = load.Load5
-	s.Load15 = load.Load15
+	s.Load1 = load[0]
+	s.Load5 = load[1]
+	s.Load15 = load[2]
 
 	s.FreeMem = mem.Free
 	s.UsedMem = mem.Used
 	s.CachedMem = mem.Cached
 	s.TotalMem = mem.Total
+
+	arc, err := readArcStats()
+	if err != nil {
+		return s, fmt.Errorf("could not get ARC stats, %w", err)
+	}
+	s.ArcSize = arc.Size
+	s.ArcTarget = arc.Target
+	s.ArcMin = arc.Min
+	s.ArcMax = arc.Max
+	s.ArcCompressed = arc.Compressed
+	s.ArcUncompressed = arc.Uncompressed
+	s.ArcReclaims = arc.Reclaims
+	s.ArcThrottles = arc.Throttles
 
 	s.ResourceDetails = make(map[string]zdap.ServerResourceDetails)
 	for _, r := range c.set().list {
