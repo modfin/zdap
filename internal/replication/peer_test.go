@@ -6,9 +6,6 @@ import (
 	"net/http"
 	"strings"
 	"testing"
-
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 const testPort = 43220
@@ -25,8 +22,13 @@ func Test_ParsePeer(t *testing.T) {
 		{"[::1]:9000", "[::1]:9000"},
 	} {
 		got, err := ParsePeer(tc.in, testPort)
-		require.NoError(t, err, tc.in)
-		assert.Equal(t, tc.want, got, tc.in)
+		if err != nil {
+			t.Errorf("ParsePeer(%q): %v", tc.in, err)
+			continue
+		}
+		if got != tc.want {
+			t.Errorf("ParsePeer(%q) = %q, want %q", tc.in, got, tc.want)
+		}
 	}
 
 	// Each of these would put something other than a host in front of the
@@ -45,11 +47,12 @@ func Test_ParsePeer(t *testing.T) {
 		"192.0.2.1:65536",
 		"192.0.2.1:http",
 		"-node01",
-		"bro_01",
+		"node_01",
 		"192.0.2.1%2F",
 	} {
-		_, err := ParsePeer(bad, testPort)
-		assert.Error(t, err, "%q must be refused", bad)
+		if got, err := ParsePeer(bad, testPort); err == nil {
+			t.Errorf("ParsePeer(%q) = %q, must be refused", bad, got)
+		}
 	}
 }
 
@@ -88,10 +91,13 @@ func Test_Push_refusesUnconfiguredTargetsWithoutConnecting(t *testing.T) {
 		"https://192.0.2.1", // a URL rather than an address
 	} {
 		err := c.Push(context.Background(), target, "zdap/databases", testBase, nil)
-		require.Error(t, err, target)
-		assert.Contains(t, err.Error(), "refusing to send", target)
+		if err == nil || !strings.Contains(err.Error(), "refusing to send") {
+			t.Errorf("push to %q: err = %v, want it refused", target, err)
+		}
 	}
-	assert.Empty(t, ft.urls, "nothing may be dialled for a refused target")
+	if len(ft.urls) != 0 {
+		t.Errorf("requested %q: nothing may be dialled for a refused target", ft.urls)
+	}
 }
 
 // The URL is built from the configured peer, so the caller's spelling selects
@@ -100,12 +106,20 @@ func Test_Push_usesTheConfiguredPeer(t *testing.T) {
 	c, ft := testClient("192.0.2.1")
 
 	err := c.Push(context.Background(), "192.0.2.1:43220", "zdap/databases", testBase, nil)
-	require.Error(t, err) // the stub transport fails it
+	if err == nil {
+		t.Fatal("push succeeded through a transport that always fails")
+	}
 
-	require.Len(t, ft.urls, 1, "only the resume-token request should have gone out")
-	assert.Equal(t, "https://192.0.2.1:43220/replication/bases/"+testBase+"/resume", ft.urls[0])
+	if len(ft.urls) != 1 {
+		t.Fatalf("requested %q, want only the resume-token request", ft.urls)
+	}
+	if want := "https://192.0.2.1:43220/replication/bases/" + testBase + "/resume"; ft.urls[0] != want {
+		t.Errorf("requested %q, want %q", ft.urls[0], want)
+	}
 	// Errors name the peer as configured, not as asked for.
-	assert.Contains(t, err.Error(), "could not ask 192.0.2.1 for a resume token")
+	if !strings.Contains(err.Error(), "could not ask 192.0.2.1 for a resume token") {
+		t.Errorf("err = %v, want it to name the configured peer", err)
+	}
 }
 
 // "host" and "host:<default port>" are one peer. Before they were two in-flight
@@ -113,12 +127,17 @@ func Test_Push_usesTheConfiguredPeer(t *testing.T) {
 func Test_Push_spellingsOfOnePeerShareTheInFlightSlot(t *testing.T) {
 	c, _ := testClient("192.0.2.1")
 	addr, err := ParsePeer("192.0.2.1", testPort)
-	require.NoError(t, err)
-	require.True(t, c.begin(addr+"|"+testBase))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.begin(addr + "|" + testBase) {
+		t.Fatal("could not claim the in-flight slot")
+	}
 
 	err = c.Push(context.Background(), "192.0.2.1:43220", "zdap/databases", testBase, nil)
-	require.Error(t, err)
-	assert.True(t, strings.HasPrefix(err.Error(), "already replicating"), err.Error())
+	if err == nil || !strings.HasPrefix(err.Error(), "already replicating") {
+		t.Errorf("err = %v, want already replicating", err)
+	}
 }
 
 // Peers come from a function so a reload is seen on the next push.
@@ -131,26 +150,36 @@ func Test_Push_followsThePeerListAsItChanges(t *testing.T) {
 	}
 
 	err := c.Push(context.Background(), "192.0.2.2", "zdap/databases", testBase, nil)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "not a configured replication peer")
-	assert.Empty(t, ft.urls)
+	if err == nil || !strings.Contains(err.Error(), "not a configured replication peer") {
+		t.Errorf("err = %v, want the peer refused", err)
+	}
+	if len(ft.urls) != 0 {
+		t.Errorf("requested %q for an unconfigured peer", ft.urls)
+	}
 
 	peers = []string{"192.0.2.2"}
 	_ = c.Push(context.Background(), "192.0.2.2", "zdap/databases", testBase, nil)
-	assert.Len(t, ft.urls, 1, "a peer added since must be accepted without a restart")
+	if len(ft.urls) != 1 {
+		t.Errorf("requested %q: a peer added since must be accepted without a restart", ft.urls)
+	}
 }
 
 func Test_ResolvePeer_returnsTheConfiguredName(t *testing.T) {
 	c, _ := testClient("Node01", "192.0.2.2:9000")
 
-	name, err := c.ResolvePeer("node01:43220")
-	require.NoError(t, err)
-	assert.Equal(t, "Node01", name)
+	for target, want := range map[string]string{
+		"node01:43220":   "Node01",
+		"192.0.2.2:9000": "192.0.2.2:9000",
+	} {
+		name, err := c.ResolvePeer(target)
+		if err != nil {
+			t.Errorf("ResolvePeer(%q): %v", target, err)
+		} else if name != want {
+			t.Errorf("ResolvePeer(%q) = %q, want %q", target, name, want)
+		}
+	}
 
-	name, err = c.ResolvePeer("192.0.2.2:9000")
-	require.NoError(t, err)
-	assert.Equal(t, "192.0.2.2:9000", name)
-
-	_, err = c.ResolvePeer("192.0.2.2")
-	assert.Error(t, err, "the default port is not the configured one")
+	if _, err := c.ResolvePeer("192.0.2.2"); err == nil {
+		t.Error("192.0.2.2 resolved, but the default port is not the configured one")
+	}
 }

@@ -3,8 +3,6 @@ package replication
 import (
 	"sync"
 	"testing"
-
-	"github.com/stretchr/testify/assert"
 )
 
 // Two pushes of the same base to the same peer fight over one `zfs recv` and
@@ -14,17 +12,29 @@ import (
 func Test_begin_refusesTheSamePairTwice(t *testing.T) {
 	c := &Client{inFlight: map[string]struct{}{}}
 
-	assert.True(t, c.begin("192.0.2.1|zdap-x-base-2026-01-01T00.00.00"))
-	assert.False(t, c.begin("192.0.2.1|zdap-x-base-2026-01-01T00.00.00"),
-		"second push of the same base to the same peer must be refused")
+	const x1 = "192.0.2.1|zdap-x-base-2026-01-01T00.00.00"
+	if !c.begin(x1) {
+		t.Fatal("first push refused")
+	}
+	if c.begin(x1) {
+		t.Error("second push of the same base to the same peer must be refused")
+	}
 
 	// Different peer, and different base on the same peer, are independent.
-	assert.True(t, c.begin("192.0.2.2|zdap-x-base-2026-01-01T00.00.00"))
-	assert.True(t, c.begin("192.0.2.1|zdap-y-base-2026-01-01T00.00.00"))
+	for _, key := range []string{
+		"192.0.2.2|zdap-x-base-2026-01-01T00.00.00",
+		"192.0.2.1|zdap-y-base-2026-01-01T00.00.00",
+	} {
+		if !c.begin(key) {
+			t.Errorf("%s refused, want it independent of %s", key, x1)
+		}
+	}
 
 	// Releasing lets the next attempt through, so a failed transfer can retry.
-	c.end("192.0.2.1|zdap-x-base-2026-01-01T00.00.00")
-	assert.True(t, c.begin("192.0.2.1|zdap-x-base-2026-01-01T00.00.00"))
+	c.end(x1)
+	if !c.begin(x1) {
+		t.Error("push refused after the previous one ended")
+	}
 }
 
 func Test_begin_isRaceFree(t *testing.T) {
@@ -43,5 +53,7 @@ func Test_begin_isRaceFree(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	assert.Equal(t, 1, won, "exactly one caller may hold a pair")
+	if won != 1 {
+		t.Errorf("%d callers hold the pair, want exactly 1", won)
+	}
 }

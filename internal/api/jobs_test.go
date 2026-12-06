@@ -6,9 +6,19 @@ import (
 	"time"
 
 	"github.com/modfin/zdap/internal/replication"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
+
+// waitFor polls cond until it holds, failing the test after a second.
+func waitFor(t *testing.T, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatal("condition not met within 1s")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
 
 // finish runs a job to completion so the registry sees a terminal state.
 func finish(t *testing.T, r *jobRegistry, err error) string {
@@ -19,10 +29,10 @@ func finish(t *testing.T, r *jobRegistry, err error) string {
 		return err
 	})
 	<-done
-	require.Eventually(t, func() bool {
+	waitFor(t, func() bool {
 		j, _ := r.get(id)
 		return j.State != "running"
-	}, time.Second, time.Millisecond)
+	})
 	return id
 }
 
@@ -33,9 +43,13 @@ func Test_list_newestFirst(t *testing.T) {
 		time.Sleep(2 * time.Millisecond) // distinct Started timestamps
 	}
 	got := r.list("")
-	require.Len(t, got, 3)
+	if len(got) != 3 {
+		t.Fatalf("listed %d jobs, want 3", len(got))
+	}
 	for i := 1; i < len(got); i++ {
-		assert.False(t, got[i].Started.After(got[i-1].Started), "must be newest first")
+		if got[i].Started.After(got[i-1].Started) {
+			t.Errorf("job %d started after job %d: must be newest first", i, i-1)
+		}
 	}
 }
 
@@ -50,10 +64,12 @@ func Test_list_filtersByState(t *testing.T) {
 		return nil
 	})
 
-	require.Eventually(t, func() bool { return len(r.list("running")) == 1 }, time.Second, time.Millisecond)
-	assert.Len(t, r.list("done"), 1)
-	assert.Len(t, r.list(""), 2)
-	assert.Empty(t, r.list("failed"))
+	waitFor(t, func() bool { return len(r.list("running")) == 1 })
+	for state, want := range map[string]int{"done": 1, "": 2, "failed": 0} {
+		if got := len(r.list(state)); got != want {
+			t.Errorf("list(%q) has %d jobs, want %d", state, got, want)
+		}
+	}
 }
 
 // Finished jobs are pruned, so a daemon replicating nightly does not
@@ -63,8 +79,9 @@ func Test_prune_boundsFinishedJobs(t *testing.T) {
 	for range keepFinished + 25 {
 		finish(t, r, nil)
 	}
-	assert.LessOrEqual(t, len(r.list("")), keepFinished+1,
-		"finished jobs must be bounded")
+	if got := len(r.list("")); got > keepFinished+1 {
+		t.Errorf("%d jobs kept, want at most %d: finished jobs must be bounded", got, keepFinished+1)
+	}
 }
 
 // A running job must never be pruned, however many finish around it.
@@ -79,8 +96,9 @@ func Test_prune_keepsRunningJobs(t *testing.T) {
 	for range keepFinished + 50 {
 		finish(t, r, nil)
 	}
-	_, ok := r.get(running)
-	assert.True(t, ok, "a running job was pruned")
+	if _, ok := r.get(running); !ok {
+		t.Error("a running job was pruned")
+	}
 }
 
 func Test_list_copiesProgress(t *testing.T) {
@@ -92,13 +110,15 @@ func Test_list_copiesProgress(t *testing.T) {
 		<-block
 		return nil
 	})
-	require.Eventually(t, func() bool {
+	waitFor(t, func() bool {
 		l := r.list("running")
 		return len(l) == 1 && len(l[0].Progress) == 1
-	}, time.Second, time.Millisecond)
+	})
 
 	// Mutating what we got back must not reach the registry.
 	got := r.list("running")[0]
 	got.Progress["10.0.0.1"] = replication.Progress{Sent: 999}
-	assert.Equal(t, int64(42), r.list("running")[0].Progress["10.0.0.1"].Sent)
+	if sent := r.list("running")[0].Progress["10.0.0.1"].Sent; sent != 42 {
+		t.Errorf("registry reports Sent = %d, want 42", sent)
+	}
 }

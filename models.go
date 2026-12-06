@@ -62,6 +62,26 @@ type ServerStatus struct {
 	CachedMem       uint64                           `json:"cached_mem"`
 	TotalMem        uint64                           `json:"total_mem"`
 	UsedMem         uint64                           `json:"used_mem"`
+
+	// ZFS ARC, in bytes. The ARC is kernel memory, so UsedMem includes ArcSize.
+	// ArcTarget is the size the ARC is currently aiming for; it shrinks when the
+	// kernel asks for memory back, so a warm host whose target sits well below
+	// ArcMax has been short of memory. All zero when the server does not report
+	// them.
+	ArcSize   uint64 `json:"arc_size,omitempty"`
+	ArcTarget uint64 `json:"arc_target,omitempty"`
+	ArcMin    uint64 `json:"arc_min,omitempty"`
+	ArcMax    uint64 `json:"arc_max,omitempty"`
+	// ArcCompressed and ArcUncompressed are the ARC's compressed buffers as
+	// they are stored and as they would be decompressed; their ratio is the
+	// compression the ARC is getting.
+	ArcCompressed   uint64 `json:"arc_compressed,omitempty"`
+	ArcUncompressed uint64 `json:"arc_uncompressed,omitempty"`
+	// ArcReclaims counts the times the kernel asked the ARC to give memory
+	// back, and ArcThrottles the times writes were held back for lack of
+	// memory, both since the ZFS module was loaded.
+	ArcReclaims  uint64 `json:"arc_reclaims,omitempty"`
+	ArcThrottles uint64 `json:"arc_throttles,omitempty"`
 }
 
 type ServerResourceDetails struct {

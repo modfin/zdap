@@ -3,9 +3,6 @@ package api
 import (
 	"errors"
 	"testing"
-
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func Test_pickBase(t *testing.T) {
@@ -24,21 +21,33 @@ func Test_pickBase(t *testing.T) {
 
 	t.Run("newest finished base, not the newest base", func(t *testing.T) {
 		got, err := pickBase(bases, snaps, "postgres-shop-v2", "")
-		require.NoError(t, err)
-		assert.Equal(t, "zdap-postgres-shop-v2-base-2026-11-22T04.00.00", got)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := "zdap-postgres-shop-v2-base-2026-11-22T04.00.00"; got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
 	})
 
 	t.Run("a resource is matched exactly, not as a prefix", func(t *testing.T) {
 		got, err := pickBase(bases, snaps, "postgres-shop", "")
-		require.NoError(t, err)
-		assert.Equal(t, "zdap-postgres-shop-base-2026-11-20T04.00.00", got,
-			"postgres-shop must not pick up postgres-shop-v2's bases")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := "zdap-postgres-shop-base-2026-11-20T04.00.00"; got != want {
+			t.Errorf("got %q, want %q: postgres-shop must not pick up postgres-shop-v2's bases", got, want)
+		}
 	})
 
 	t.Run("a requested base is accepted when it is one of the resource's finished bases", func(t *testing.T) {
-		got, err := pickBase(bases, snaps, "postgres-shop-v2", "zdap-postgres-shop-v2-base-2026-11-21T04.00.00")
-		require.NoError(t, err)
-		assert.Equal(t, "zdap-postgres-shop-v2-base-2026-11-21T04.00.00", got)
+		want := "zdap-postgres-shop-v2-base-2026-11-21T04.00.00"
+		got, err := pickBase(bases, snaps, "postgres-shop-v2", want)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
 	})
 
 	for name, req := range map[string]string{
@@ -50,13 +59,16 @@ func Test_pickBase(t *testing.T) {
 	} {
 		t.Run("refuses "+name, func(t *testing.T) {
 			_, err := pickBase(bases, snaps, "postgres-shop-v2", req)
-			require.Error(t, err)
-			assert.True(t, errors.Is(err, errNoBase), "should map to 404: %v", err)
+			if !errors.Is(err, errNoBase) {
+				t.Errorf("err = %v, want errNoBase so it maps to 404", err)
+			}
 		})
 	}
 
 	t.Run("nothing finished", func(t *testing.T) {
 		_, err := pickBase(bases, nil, "postgres-shop-v2", "")
-		assert.True(t, errors.Is(err, errNoBase))
+		if !errors.Is(err, errNoBase) {
+			t.Errorf("err = %v, want errNoBase", err)
+		}
 	})
 }

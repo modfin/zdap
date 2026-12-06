@@ -5,8 +5,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-
-	"github.com/stretchr/testify/assert"
 )
 
 // A peer certificate proves who is pushing, not what. These cases must be
@@ -28,11 +26,10 @@ func Test_Recv_refusesUnauthorizedDatasets(t *testing.T) {
 		"plausible but bogus ts": "zdap-postgres-app-base-tomorrow",
 	} {
 		err := r.Recv(context.Background(), dataset, strings.NewReader(""))
-		assert.Error(t, err, name)
-
 		var rejected *Rejected
-		assert.True(t, errors.As(err, &rejected),
-			"%s: expected a *Rejected before zfs ran, got %v", name, err)
+		if !errors.As(err, &rejected) {
+			t.Errorf("%s: expected a *Rejected before zfs ran, got %v", name, err)
+		}
 	}
 }
 
@@ -41,8 +38,12 @@ func Test_ResumeToken_refusesUnauthorizedDatasets(t *testing.T) {
 
 	_, err := r.ResumeToken(context.Background(), "zdap-postgres-app-base-2026-11-22T10.54.02")
 	var rejected *Rejected
-	assert.True(t, errors.As(err, &rejected), "got %v", err)
-	assert.Contains(t, err.Error(), "not configured on this node")
+	if !errors.As(err, &rejected) {
+		t.Fatalf("expected a *Rejected, got %v", err)
+	}
+	if !strings.Contains(err.Error(), "not configured on this node") {
+		t.Errorf("err = %v, want it to say the resource is not configured", err)
+	}
 }
 
 // A name this node does serve must get past the gate and on to zfs, which is
@@ -53,10 +54,14 @@ func Test_Recv_authorizedNameReachesZfs(t *testing.T) {
 	r := NewReceiver("zdap/databases", func(string) bool { return true })
 
 	err := r.Recv(context.Background(), "zdap-postgres-app-base-2026-11-22T10.54.02", strings.NewReader(""))
-	assert.Error(t, err)
+	if err == nil {
+		t.Fatal("receive without a pool succeeded")
+	}
 
 	var rejected *Rejected
-	assert.False(t, errors.As(err, &rejected), "should have passed the gate, got %v", err)
+	if errors.As(err, &rejected) {
+		t.Errorf("should have passed the gate, got %v", err)
+	}
 }
 
 // NOTE: the idempotent path -- receiving a base this node already holds and
@@ -71,5 +76,7 @@ func Test_alreadyComplete_unknownDatasetIsNotComplete(t *testing.T) {
 	if err != nil {
 		t.Skipf("needs a working zfs binary: %v", err)
 	}
-	assert.False(t, complete)
+	if complete {
+		t.Error("an unknown dataset reported as complete")
+	}
 }
