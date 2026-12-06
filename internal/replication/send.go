@@ -23,9 +23,8 @@ import (
 // 32 KB buffer, so every chunked-encoding frame and the TLS records under it
 // are sized by that. bufio.Reader implements io.WriterTo and io.NopCloser
 // preserves it, so wrapping the source makes io.Copy hand off to WriteTo and
-// write buffer-sized blocks instead. The first measured 117 GB transfer ran at
-// 155 MB/s against pools that read at 325 and write at 278, so the loss was in
-// the middle rather than at either end.
+// write buffer-sized blocks instead, which keeps the transfer from being
+// slower than the pools at either end.
 const streamBuffer = 4 << 20
 
 // Client pushes finished bases to peers.
@@ -40,9 +39,9 @@ type Client struct {
 
 	// inFlight serialises pushes per (peer, dataset). Two sends of the same
 	// base to the same peer at once fight over one `zfs recv`, and the loser
-	// fails -- observed when a retry was issued while the previous attempt was
-	// still unwinding. A scheduler retrying a slow transfer would hit exactly
-	// this, so the second caller is refused rather than allowed to collide.
+	// fails, as happens when a retry is issued while the previous attempt is
+	// still unwinding. The second caller is refused rather than allowed to
+	// collide.
 	mu       sync.Mutex
 	inFlight map[string]struct{}
 }
@@ -54,7 +53,7 @@ func NewClient(m *config.TLSMaterial, defaultPort int, peers func() []string) *C
 	return &Client{
 		http: &http.Client{
 			Transport: &http.Transport{TLSClientConfig: m.ClientTLS()},
-			// No Timeout on purpose: a trade base is 117 GB and takes hours.
+			// No Timeout on purpose: a large base takes hours to send.
 			// Cancellation comes from the caller's context instead.
 		},
 		defaultPort: defaultPort,

@@ -108,9 +108,9 @@ func Test_retrieve_runsTheResourceScript(t *testing.T) {
 		return "/zdap/raw/dump\n", nil
 	})()
 
-	file, err := retrieve("/zdap/config", internal.Resource{Retrieval: "./mfn/apollo.retrieval.sh"})
+	file, err := retrieve("/zdap/config", internal.Resource{Retrieval: "./scripts/app.retrieval.sh"})
 	assert.NoError(t, err)
-	assert.Equal(t, "/zdap/config/mfn/apollo.retrieval.sh", got)
+	assert.Equal(t, "/zdap/config/scripts/app.retrieval.sh", got)
 	// Output is passed through untouched; the creation scripts strip the newline.
 	assert.Equal(t, "/zdap/raw/dump\n", file)
 }
@@ -241,9 +241,8 @@ func Test_CreateBaseAndSnap_prefetchIsBounded(t *testing.T) {
 	<-prefetchSlots
 }
 
-// The regression guard for the whole change: taking baseCreationMutex before
-// retrieval, as this used to, puts the download back inside the global lock and
-// leaves the pool idle for the length of every job.
+// Taking baseCreationMutex before retrieval would put the download inside the
+// global lock and leave the pool idle for the length of every job.
 func Test_CreateBaseAndSnap_retrievesWithoutWaitingForTheGlobalLock(t *testing.T) {
 	started := make(chan struct{}, 1)
 	defer stubRunScript(func(string, ...string) (string, error) {

@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	testBase    = "zdap-postgres-boris-base-2026-11-14T11.23.49"
+	testBase    = "zdap-postgres-app-base-2026-11-14T11.23.49"
 	testSnap    = testBase + "@snap"
 	testClone   = testBase + "-clone-2026-11-15T08.00.00.abc"
 	testForeign = "scratch"
@@ -78,10 +78,10 @@ func TestDestroyRefusesNamesZdapDidNotCreate(t *testing.T) {
 	for _, name := range []string{
 		"",
 		testForeign,
-		"zdap/1/databases",         // the pool itself
-		"-R",                       // would be read as a flag
-		"../../tank/important",     // traversal
-		"zdap-postgres-boris-base", // a prefix, without the timestamp
+		"zdap/1/databases",       // the pool itself
+		"-R",                     // would be read as a flag
+		"../../tank/important",   // traversal
+		"zdap-postgres-app-base", // a prefix, without the timestamp
 		testBase + "x",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -118,8 +118,8 @@ func TestDestroyIsRecursiveAndForced(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// -R is what replaces the hand-rolled Clones() recursion, -f the
-	// UnmountAll. Losing either silently changes what a destroy does.
+	// -R takes the dependent clones, -f forces the unmount. Losing either
+	// silently changes what a destroy does.
 	want := []string{"destroy", "-R", "-f", "zdap/1/databases/" + testClone}
 	if !reflect.DeepEqual(*args, want) {
 		t.Errorf("args = %q, want %q", *args, want)
@@ -146,7 +146,7 @@ func TestDestroyAllTakesBasesThenLeftoverClones(t *testing.T) {
 		listing(testBase, testSnap, testClone, testForeign),
 		// -R took the base, its snapshot and the clone made from it. An
 		// unrelated clone and a dataset zdap did not create are left.
-		listing("zdap-postgres-brex-base-2026-11-10T09.00.00-clone-2026-11-16T09.00.00.xyz", testForeign),
+		listing("zdap-postgres-other-base-2026-11-10T09.00.00-clone-2026-11-16T09.00.00.xyz", testForeign),
 	}}
 	s.install(t)
 
@@ -156,15 +156,14 @@ func TestDestroyAllTakesBasesThenLeftoverClones(t *testing.T) {
 
 	want := []string{
 		"zdap/1/databases/" + testBase,
-		"zdap/1/databases/zdap-postgres-brex-base-2026-11-10T09.00.00-clone-2026-11-16T09.00.00.xyz",
+		"zdap/1/databases/zdap-postgres-other-base-2026-11-10T09.00.00-clone-2026-11-16T09.00.00.xyz",
 	}
 	if got := s.destroyed(); !reflect.DeepEqual(got, want) {
 		t.Errorf("destroyed %q, want %q", got, want)
 	}
 }
 
-// DestroyAll used to destroy every child of the pool. A dataset someone else
-// put there is not zdap's to remove.
+// A dataset someone else put under the pool is not zdap's to remove.
 func TestDestroyAllLeavesForeignDatasetsAlone(t *testing.T) {
 	s := &scriptedZfs{listings: []string{
 		listing(testForeign, "tank-backup"),
@@ -183,7 +182,7 @@ func TestDestroyAllLeavesForeignDatasetsAlone(t *testing.T) {
 // Cleanup that stops at the first failure leaves more behind than one that
 // carries on, so the rest must still be attempted and every failure reported.
 func TestDestroyAllKeepsGoingAfterAFailure(t *testing.T) {
-	otherBase := "zdap-postgres-brex-base-2026-11-10T09.00.00"
+	otherBase := "zdap-postgres-other-base-2026-11-10T09.00.00"
 	s := &scriptedZfs{
 		listings: []string{
 			listing(testBase, otherBase),

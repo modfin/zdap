@@ -14,10 +14,9 @@ import (
 // Listing is what zdap keeps under the pool dataset, as of one moment: every
 // base, snapshot and clone, with its zdap:* properties.
 //
-// It is the replacement for passing an open *Dataset around. A request loads
-// one Listing and filters it as many times as it likes, because filtering is
-// now a map lookup rather than a walk over libzfs handles. Nothing in it needs
-// closing, and it does not go stale on its own: reload it to see newer state.
+// A request loads one Listing and filters it as many times as it likes, since
+// filtering is a map lookup. Nothing in it needs closing, and it does not
+// update on its own: load it again to see newer state.
 type Listing struct {
 	// datasets maps a pool-relative name to that dataset's zdap:* properties.
 	datasets map[string]map[string]string

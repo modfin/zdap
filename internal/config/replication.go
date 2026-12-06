@@ -86,7 +86,7 @@ func (c *Config) LoadTLS() (*TLSMaterial, error) {
 // socket. Today h2 is off anyway, but only by omission -- the server uses
 // Serve on a tls.Listener rather than ServeTLS, and the client sets an explicit
 // TLSClientConfig, both of which suppress Go's automatic HTTP/2. Either could
-// be undone by an innocuous refactor, silently changing how a 117 GB upload
+// be undone by an innocuous refactor, silently changing how a multi-hour upload
 // behaves. Saying it out loud costs nothing and makes it a decision.
 var http1Only = []string{"http/1.1"}
 

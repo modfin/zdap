@@ -2,10 +2,7 @@
 -- those children, each with its zdap:* user properties, keyed by full dataset
 -- path.
 --
--- It replaces the recursive open that zdapd used to do through libzfs. That
--- opened a handle per dataset and loaded all 91 native properties on each one
--- to read at most 8; this reads only the zdap:* properties, in one kernel call.
--- zdap keeps bases, clones and snapshots as direct children of the pool
+-- It reads only the zdap:* properties, in one kernel call. zdap keeps bases, clones and snapshots as direct children of the pool
 -- dataset, so one level of children is enough.
 --
 --   argv[1]  dataset path to list below, e.g. zdap/1/databases

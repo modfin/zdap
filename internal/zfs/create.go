@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 	"time"
-
-	"github.com/modfin/zdap/internal/zfs/zfsstat"
 )
 
 // CreateDataset makes the dataset a base restore is written into, and returns
@@ -41,7 +39,6 @@ func (z *ZFS) createDataset(ctx context.Context, name string, resource string, c
 	argv = append(argv, zdapProps(own, zfsProps)...)
 	argv = append(argv, path)
 
-	zfsstat.Inc(zfsstat.OpZfsCreate)
 	stdout, stderr, err := execZfs(ctx, argv...)
 	if err != nil {
 		return "", fmt.Errorf("could not create %s: %w: %s", path, err, zcpMessage(stderr, stdout))
@@ -76,7 +73,6 @@ func (z *ZFS) snapDataset(ctx context.Context, name string, resource string, cre
 	})...)
 	argv = append(argv, snap)
 
-	zfsstat.Inc(zfsstat.OpZfsSnapshot)
 	stdout, stderr, err := execZfs(ctx, argv...)
 	if err != nil {
 		return fmt.Errorf("could not snapshot %s: %w: %s", snap, err, zcpMessage(stderr, stdout))

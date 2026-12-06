@@ -10,53 +10,53 @@ import (
 
 func Test_pickBase(t *testing.T) {
 	bases := []string{
-		"zdap-postgres-irma-base-2026-11-20T04.00.00",
-		"zdap-postgres-irma-v3-base-2026-11-21T04.00.00",
-		"zdap-postgres-irma-v3-base-2026-11-22T04.00.00",
+		"zdap-postgres-shop-base-2026-11-20T04.00.00",
+		"zdap-postgres-shop-v2-base-2026-11-21T04.00.00",
+		"zdap-postgres-shop-v2-base-2026-11-22T04.00.00",
 		// newest, but its restore failed: no @snap
-		"zdap-postgres-irma-v3-base-2026-11-23T04.00.00",
+		"zdap-postgres-shop-v2-base-2026-11-23T04.00.00",
 	}
 	snaps := []string{
-		"zdap-postgres-irma-base-2026-11-20T04.00.00@snap",
-		"zdap-postgres-irma-v3-base-2026-11-21T04.00.00@snap",
-		"zdap-postgres-irma-v3-base-2026-11-22T04.00.00@snap",
+		"zdap-postgres-shop-base-2026-11-20T04.00.00@snap",
+		"zdap-postgres-shop-v2-base-2026-11-21T04.00.00@snap",
+		"zdap-postgres-shop-v2-base-2026-11-22T04.00.00@snap",
 	}
 
 	t.Run("newest finished base, not the newest base", func(t *testing.T) {
-		got, err := pickBase(bases, snaps, "postgres-irma-v3", "")
+		got, err := pickBase(bases, snaps, "postgres-shop-v2", "")
 		require.NoError(t, err)
-		assert.Equal(t, "zdap-postgres-irma-v3-base-2026-11-22T04.00.00", got)
+		assert.Equal(t, "zdap-postgres-shop-v2-base-2026-11-22T04.00.00", got)
 	})
 
 	t.Run("a resource is matched exactly, not as a prefix", func(t *testing.T) {
-		got, err := pickBase(bases, snaps, "postgres-irma", "")
+		got, err := pickBase(bases, snaps, "postgres-shop", "")
 		require.NoError(t, err)
-		assert.Equal(t, "zdap-postgres-irma-base-2026-11-20T04.00.00", got,
-			"postgres-irma must not pick up postgres-irma-v3's bases")
+		assert.Equal(t, "zdap-postgres-shop-base-2026-11-20T04.00.00", got,
+			"postgres-shop must not pick up postgres-shop-v2's bases")
 	})
 
 	t.Run("a requested base is accepted when it is one of the resource's finished bases", func(t *testing.T) {
-		got, err := pickBase(bases, snaps, "postgres-irma-v3", "zdap-postgres-irma-v3-base-2026-11-21T04.00.00")
+		got, err := pickBase(bases, snaps, "postgres-shop-v2", "zdap-postgres-shop-v2-base-2026-11-21T04.00.00")
 		require.NoError(t, err)
-		assert.Equal(t, "zdap-postgres-irma-v3-base-2026-11-21T04.00.00", got)
+		assert.Equal(t, "zdap-postgres-shop-v2-base-2026-11-21T04.00.00", got)
 	})
 
 	for name, req := range map[string]string{
-		"another resource's base":    "zdap-postgres-irma-base-2026-11-20T04.00.00",
-		"a base that never finished": "zdap-postgres-irma-v3-base-2026-11-23T04.00.00",
-		"a base that does not exist": "zdap-postgres-irma-v3-base-2026-01-01T00.00.00",
+		"another resource's base":    "zdap-postgres-shop-base-2026-11-20T04.00.00",
+		"a base that never finished": "zdap-postgres-shop-v2-base-2026-11-23T04.00.00",
+		"a base that does not exist": "zdap-postgres-shop-v2-base-2026-01-01T00.00.00",
 		"not a base name at all":     "../../etc/passwd",
-		"a nested path":              "zdap-postgres-irma-v3/x-base-2026-11-21T04.00.00",
+		"a nested path":              "zdap-postgres-shop-v2/x-base-2026-11-21T04.00.00",
 	} {
 		t.Run("refuses "+name, func(t *testing.T) {
-			_, err := pickBase(bases, snaps, "postgres-irma-v3", req)
+			_, err := pickBase(bases, snaps, "postgres-shop-v2", req)
 			require.Error(t, err)
 			assert.True(t, errors.Is(err, errNoBase), "should map to 404: %v", err)
 		})
 	}
 
 	t.Run("nothing finished", func(t *testing.T) {
-		_, err := pickBase(bases, nil, "postgres-irma-v3", "")
+		_, err := pickBase(bases, nil, "postgres-shop-v2", "")
 		assert.True(t, errors.Is(err, errNoBase))
 	})
 }

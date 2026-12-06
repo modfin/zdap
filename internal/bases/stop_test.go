@@ -37,7 +37,7 @@ func (f *fakeStopper) ContainerWait(context.Context, string, client.ContainerWai
 
 func TestStopBaseContainerAcceptsACleanShutdown(t *testing.T) {
 	f := &fakeStopper{exitCode: 0}
-	if err := stopBaseContainer(f, "id", "zdap-postgres-irma-v3-base-x"); err != nil {
+	if err := stopBaseContainer(f, "id", "zdap-postgres-shop-v2-base-x"); err != nil {
 		t.Fatal(err)
 	}
 	if f.timeout == nil || *f.timeout != 900 {
@@ -45,16 +45,16 @@ func TestStopBaseContainerAcceptsACleanShutdown(t *testing.T) {
 	}
 }
 
-// Docker reports 137 when the grace period ran out and it sent SIGKILL. That
-// is what happened to the 2026-11-24 irma-v3 base, and it must not be snapped.
+// Docker reports 137 when the grace period ran out and it sent SIGKILL. A
+// database killed like that must not be snapped.
 func TestStopBaseContainerRefusesAKilledDatabase(t *testing.T) {
 	for _, code := range []int64{137, 1} {
 		f := &fakeStopper{exitCode: code}
-		err := stopBaseContainer(f, "id", "zdap-postgres-irma-v3-base-x")
+		err := stopBaseContainer(f, "id", "zdap-postgres-shop-v2-base-x")
 		if err == nil {
 			t.Fatalf("exit code %d was accepted, want the base refused", code)
 		}
-		if !strings.Contains(err.Error(), "zdap-postgres-irma-v3-base-x") || !strings.Contains(err.Error(), "not snapshotted") {
+		if !strings.Contains(err.Error(), "zdap-postgres-shop-v2-base-x") || !strings.Contains(err.Error(), "not snapshotted") {
 			t.Errorf("error = %v, want it to name the base and say it was not snapshotted", err)
 		}
 	}

@@ -8,23 +8,23 @@ import (
 )
 
 // Two pushes of the same base to the same peer fight over one `zfs recv` and
-// the loser fails. This was observed for real: a retry issued while the
-// previous attempt was still unwinding failed in under a second, and the same
-// thing would happen to a scheduler retrying a slow transfer.
+// the loser fails. A retry issued while the previous attempt is still
+// unwinding, such as a scheduler retrying a slow transfer, would do exactly
+// that.
 func Test_begin_refusesTheSamePairTwice(t *testing.T) {
 	c := &Client{inFlight: map[string]struct{}{}}
 
-	assert.True(t, c.begin("10.100.0.71|zdap-x-base-2026-01-01T00.00.00"))
-	assert.False(t, c.begin("10.100.0.71|zdap-x-base-2026-01-01T00.00.00"),
+	assert.True(t, c.begin("192.0.2.1|zdap-x-base-2026-01-01T00.00.00"))
+	assert.False(t, c.begin("192.0.2.1|zdap-x-base-2026-01-01T00.00.00"),
 		"second push of the same base to the same peer must be refused")
 
 	// Different peer, and different base on the same peer, are independent.
-	assert.True(t, c.begin("10.100.0.72|zdap-x-base-2026-01-01T00.00.00"))
-	assert.True(t, c.begin("10.100.0.71|zdap-y-base-2026-01-01T00.00.00"))
+	assert.True(t, c.begin("192.0.2.2|zdap-x-base-2026-01-01T00.00.00"))
+	assert.True(t, c.begin("192.0.2.1|zdap-y-base-2026-01-01T00.00.00"))
 
 	// Releasing lets the next attempt through, so a failed transfer can retry.
-	c.end("10.100.0.71|zdap-x-base-2026-01-01T00.00.00")
-	assert.True(t, c.begin("10.100.0.71|zdap-x-base-2026-01-01T00.00.00"))
+	c.end("192.0.2.1|zdap-x-base-2026-01-01T00.00.00")
+	assert.True(t, c.begin("192.0.2.1|zdap-x-base-2026-01-01T00.00.00"))
 }
 
 func Test_begin_isRaceFree(t *testing.T) {

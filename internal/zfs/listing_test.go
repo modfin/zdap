@@ -11,18 +11,18 @@ import (
 // snapshot, a pooled clone that has been claimed, and a clone that carries
 // none of the properties written after creation.
 const listingJSON = `{"return": {
-  "zdap/1/databases/zdap-postgres-boris-base-2026-11-14T11.23.49": {
-    "name": "zdap/1/databases/zdap-postgres-boris-base-2026-11-14T11.23.49",
-    "props": {"zdap:resource": "postgres-boris", "zdap:created_at": "2026-11-14T11.23.49"}
+  "zdap/1/databases/zdap-postgres-app-base-2026-11-14T11.23.49": {
+    "name": "zdap/1/databases/zdap-postgres-app-base-2026-11-14T11.23.49",
+    "props": {"zdap:resource": "postgres-app", "zdap:created_at": "2026-11-14T11.23.49"}
   },
-  "zdap/1/databases/zdap-postgres-boris-base-2026-11-14T11.23.49@snap": {
-    "name": "zdap/1/databases/zdap-postgres-boris-base-2026-11-14T11.23.49@snap",
-    "props": {"zdap:resource": "postgres-boris", "zdap:created_at": "2026-11-14T11.23.49"}
+  "zdap/1/databases/zdap-postgres-app-base-2026-11-14T11.23.49@snap": {
+    "name": "zdap/1/databases/zdap-postgres-app-base-2026-11-14T11.23.49@snap",
+    "props": {"zdap:resource": "postgres-app", "zdap:created_at": "2026-11-14T11.23.49"}
   },
-  "zdap/1/databases/zdap-postgres-boris-base-2026-11-14T11.23.49-clone-2026-11-14T12.01.02.abc": {
-    "name": "zdap/1/databases/zdap-postgres-boris-base-2026-11-14T11.23.49-clone-2026-11-14T12.01.02.abc",
+  "zdap/1/databases/zdap-postgres-app-base-2026-11-14T11.23.49-clone-2026-11-14T12.01.02.abc": {
+    "name": "zdap/1/databases/zdap-postgres-app-base-2026-11-14T11.23.49-clone-2026-11-14T12.01.02.abc",
     "props": {
-      "zdap:resource": "postgres-boris",
+      "zdap:resource": "postgres-app",
       "zdap:owner": "lars-erik",
       "zdap:created_at": "2026-11-14T12.01.02",
       "zdap:snapped_at": "2026-11-14T11.23.49",
@@ -32,10 +32,10 @@ const listingJSON = `{"return": {
       "zdap:expires_at": "2026-11-14T13.01.02"
     }
   },
-  "zdap/1/databases/zdap-postgres-boris-base-2026-11-14T11.23.49-clone-2026-11-14T12.05.00.xyz": {
-    "name": "zdap/1/databases/zdap-postgres-boris-base-2026-11-14T11.23.49-clone-2026-11-14T12.05.00.xyz",
+  "zdap/1/databases/zdap-postgres-app-base-2026-11-14T11.23.49-clone-2026-11-14T12.05.00.xyz": {
+    "name": "zdap/1/databases/zdap-postgres-app-base-2026-11-14T11.23.49-clone-2026-11-14T12.05.00.xyz",
     "props": {
-      "zdap:resource": "postgres-boris",
+      "zdap:resource": "postgres-app",
       "zdap:owner": "zdapd",
       "zdap:created_at": "2026-11-14T12.05.00",
       "zdap:snapped_at": "2026-11-14T11.23.49",
@@ -57,10 +57,10 @@ func loadTestListing(t *testing.T) *Listing {
 
 func TestListingNamesAreRelativeToThePool(t *testing.T) {
 	want := []string{
-		"zdap-postgres-boris-base-2026-11-14T11.23.49",
-		"zdap-postgres-boris-base-2026-11-14T11.23.49-clone-2026-11-14T12.01.02.abc",
-		"zdap-postgres-boris-base-2026-11-14T11.23.49-clone-2026-11-14T12.05.00.xyz",
-		"zdap-postgres-boris-base-2026-11-14T11.23.49@snap",
+		"zdap-postgres-app-base-2026-11-14T11.23.49",
+		"zdap-postgres-app-base-2026-11-14T11.23.49-clone-2026-11-14T12.01.02.abc",
+		"zdap-postgres-app-base-2026-11-14T11.23.49-clone-2026-11-14T12.05.00.xyz",
+		"zdap-postgres-app-base-2026-11-14T11.23.49@snap",
 	}
 	if got := loadTestListing(t).Names(); !reflect.DeepEqual(got, want) {
 		t.Errorf("names = %q, want %q", got, want)
@@ -68,7 +68,7 @@ func TestListingNamesAreRelativeToThePool(t *testing.T) {
 }
 
 func TestListingBases(t *testing.T) {
-	want := []string{"zdap-postgres-boris-base-2026-11-14T11.23.49"}
+	want := []string{"zdap-postgres-app-base-2026-11-14T11.23.49"}
 	if got := loadTestListing(t).Bases(); !reflect.DeepEqual(got, want) {
 		t.Errorf("bases = %q, want %q", got, want)
 	}
@@ -81,11 +81,11 @@ func TestListingSnaps(t *testing.T) {
 	}
 
 	s := snaps[0]
-	if s.Name != "zdap-postgres-boris-base-2026-11-14T11.23.49@snap" {
+	if s.Name != "zdap-postgres-app-base-2026-11-14T11.23.49@snap" {
 		t.Errorf("name = %q", s.Name)
 	}
-	if s.Resource != "postgres-boris" {
-		t.Errorf("resource = %q, want postgres-boris", s.Resource)
+	if s.Resource != "postgres-app" {
+		t.Errorf("resource = %q, want postgres-app", s.Resource)
 	}
 	if want := time.Date(2026, 11, 14, 11, 23, 49, 0, time.UTC); !s.CreatedAt.Equal(want) {
 		t.Errorf("created at = %v, want %v", s.CreatedAt, want)
@@ -99,7 +99,7 @@ func TestListingClonesParsesEveryProperty(t *testing.T) {
 	}
 
 	c := clones[0]
-	if c.Resource != "postgres-boris" || c.Owner != "lars-erik" {
+	if c.Resource != "postgres-app" || c.Owner != "lars-erik" {
 		t.Errorf("resource = %q, owner = %q", c.Resource, c.Owner)
 	}
 	if want := time.Date(2026, 11, 14, 12, 1, 2, 0, time.UTC); !c.CreatedAt.Equal(want) {
@@ -174,8 +174,8 @@ func TestListingToleratesDatasetsWithNoProperties(t *testing.T) {
 // zdap:expires_at is the one timestamp compared against wall clock time: the
 // clone pool prunes a clone once it is before time.Now(). Written and read as
 // UTC, that comparison is correct whatever zone the host is in. Stamping local
-// wall clock and reading it back as UTC used to shift the instant by the
-// host's offset, so a claimed clone outlived its TTL by an hour in CET.
+// wall clock and reading it back as UTC would shift the instant by the host's
+// offset, so a claimed clone would outlive its TTL.
 func TestListingExpiryIsRelativeToWallClock(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
@@ -191,9 +191,9 @@ func TestListingExpiryIsRelativeToWallClock(t *testing.T) {
 			// Written the way clonepool writes it.
 			written := FormatTimestamp(time.Now().Add(tc.offset))
 			stubZfs(t, `{"return": {
-				"zdap/1/databases/zdap-postgres-boris-base-2026-11-14T11.23.49-clone-2026-11-14T12.01.02.abc": {
-					"name": "zdap/1/databases/zdap-postgres-boris-base-2026-11-14T11.23.49-clone-2026-11-14T12.01.02.abc",
-					"props": {"zdap:resource": "postgres-boris", "zdap:expires_at": "`+written+`"}
+				"zdap/1/databases/zdap-postgres-app-base-2026-11-14T11.23.49-clone-2026-11-14T12.01.02.abc": {
+					"name": "zdap/1/databases/zdap-postgres-app-base-2026-11-14T11.23.49-clone-2026-11-14T12.01.02.abc",
+					"props": {"zdap:resource": "postgres-app", "zdap:expires_at": "`+written+`"}
 				}
 			}}`, "", nil)
 

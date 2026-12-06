@@ -22,7 +22,7 @@ type cloneStub struct {
 func (s *cloneStub) install(t *testing.T) {
 	t.Helper()
 	if s.originProps == "" {
-		s.originProps = "zdap:resource\tpostgres-trade\nzdap:created_at\t2026-11-14T11.22.12\n"
+		s.originProps = "zdap:resource\tpostgres-ledger\nzdap:created_at\t2026-11-14T11.22.12\n"
 	}
 	if s.cloneState == "" {
 		s.cloneState = "mounted\tyes\nmountpoint\t/zdap/1/databases/the-clone\n"
@@ -90,12 +90,11 @@ func TestCloneSetsEveryPropertyAtCreation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Every property the old path wrote one call at a time after the clone
-	// existed is now part of creating it, so a clone is never visible without
-	// them.
+	// Every property is part of creating the clone, so a clone is never
+	// visible without them.
 	for _, tc := range []struct{ prop, want string }{
 		{PropOwner, "alice"},
-		{PropResource, "postgres-trade"},
+		{PropResource, "postgres-ledger"},
 		{PropSnappedAt, "2026-11-14T11.22.12"},
 		{PropClonePooled, "true"},
 		{PropPort, "36043"},
@@ -210,7 +209,7 @@ func TestPropArgsAreSortedSoTheCommandIsStable(t *testing.T) {
 
 // A clone reports the runtime its base recorded, and carries it itself.
 func TestCloneReturnsAndCarriesTheBaseRuntime(t *testing.T) {
-	s := &cloneStub{originProps: "zdap:resource\tpostgres-jamboree\n" +
+	s := &cloneStub{originProps: "zdap:resource\tpostgres-big\n" +
 		"zdap:created_at\t2026-11-14T11.22.12\n" +
 		"zdap:image\ttimescale/timescaledb:2.12.0-pg15\n" +
 		"zdap:volume\t/var/lib/postgresql/data\n"}
@@ -239,7 +238,7 @@ func TestCloneReturnsAndCarriesTheBaseRuntime(t *testing.T) {
 // Every base built before zdap recorded a runtime: the caller gets an empty one
 // and falls back to the resource file, and nothing is written as "-".
 func TestCloneOfABaseWithoutARuntime(t *testing.T) {
-	s := &cloneStub{originProps: "zdap:resource\tpostgres-trade\n" +
+	s := &cloneStub{originProps: "zdap:resource\tpostgres-ledger\n" +
 		"zdap:created_at\t2026-11-14T11.22.12\n" +
 		"zdap:image\t-\nzdap:volume\t-\n"}
 	s.install(t)

@@ -8,16 +8,11 @@ import (
 	"time"
 
 	"github.com/modfin/zdap/internal/utils"
-	"github.com/modfin/zdap/internal/zfs/zfsstat"
 )
 
-// Cloning used to open the base dataset recursively just to find one snapshot
-// by name and read two properties off it -- around 252 ioctls for data that
-// fits in two lines -- and then write the clone's six zdap:* properties one
-// call at a time, after the clone already existed. `zfs clone -o` takes every
-// property at creation instead, so the clone is never briefly visible without
-// them, and `zfs get` fetches the two it needs from the origin without
-// materialising a handle for every dataset on the pool.
+// A clone gets every zdap:* property through `zfs clone -o`, so it is never
+// visible without them, and the few values it inherits from its origin are
+// read with a single `zfs get`.
 
 // CloneDataset makes a writable clone of a snapshot and returns the clone's
 // pool-relative name, the path it is mounted on, and the container the base
@@ -73,7 +68,6 @@ func (z *ZFS) cloneDataset(ctx context.Context, owner, snapName string, port int
 	argv = append(argv, zdapProps(own, zfsProps)...)
 	argv = append(argv, fmt.Sprintf("%s/%s", z.pool, snapName), clonePath)
 
-	zfsstat.Inc(zfsstat.OpZfsClone)
 	stdout, stderr, err := execZfs(ctx, argv...)
 	if err != nil {
 		return "", "", Runtime{}, fmt.Errorf("could not clone %s: %w: %s", snapName, err, zcpMessage(stderr, stdout))

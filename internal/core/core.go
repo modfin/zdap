@@ -595,8 +595,7 @@ func (c *Core) DestroyClone(lst *zfs.Listing, cloneName string) error {
 //
 // It needs counts and capacity, not dataset contents, so it does not open the
 // pool: one channel program lists the dataset names and one zpool call gives
-// the capacity. That is two kernel calls instead of a recursive open of every
-// dataset and snapshot.
+// the capacity.
 func (c *Core) ServerStatus(ctx context.Context) (zdap.ServerStatus, error) {
 	var s zdap.ServerStatus
 

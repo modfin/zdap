@@ -9,7 +9,7 @@ import (
 )
 
 // baseName matches "zdap-<resource>-base-<timestamp>". The resource part is
-// greedy because resource names contain hyphens (postgres-irma-v3); it stops at
+// greedy because resource names contain hyphens (postgres-shop-v2); it stops at
 // the last "-base-", which no resource name contains.
 //
 // It is limited to letters, digits, dots, underscores and hyphens. The name

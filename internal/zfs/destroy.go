@@ -4,25 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-
-	"github.com/modfin/zdap/internal/zfs/zfsstat"
 )
 
-// Destroying used to be done by hand: open the dataset recursively, unmount
-// it, ask libzfs for the clones of its snapshots, recurse into those, then
-// recurse into the children, then open the dataset a second time and destroy
-// it. Each level of that paid two full recursive opens, and Dataset.Clones is
-// implemented inside go-libzfs as DatasetOpen(poolName) -- another complete
-// recursive open of the pool. So the cost of destroying one clone scaled with
-// the size of the whole pool rather than with the subtree being removed, and
-// it was paid once per level. On the 34 dataset pool the calibration was done
-// against that is ~252 ioctls per level; a pool full of clones makes every
-// destroy worse, which is exactly the wrong direction for the clone pool.
-//
-// `zfs destroy -R` does the same walk inside ZFS: it destroys all dependents
-// "including cloned file systems outside the target hierarchy", which is what
-// the Clones() recursion was reimplementing. -f forces the unmount that
-// UnmountAll did.
+// Destroying relies on `zfs destroy -R`, which removes all dependents
+// "including cloned file systems outside the target hierarchy", and -f, which
+// forces the unmount.
 
 // isZdapName reports whether a pool-relative name is something zdap itself
 // created, and is therefore zdap's to destroy or write properties on.
@@ -54,7 +40,7 @@ func checkDestroyTarget(name string) error {
 // on the pool.
 //
 // The name is relative to the pool, and must be one zdap generated. Destroying
-// a dataset that does not exist is an error, as it was before.
+// a dataset that does not exist is an error.
 func (z *ZFS) Destroy(name string) error {
 	return z.destroy(context.Background(), name)
 }
@@ -68,8 +54,6 @@ func (z *ZFS) destroy(ctx context.Context, name string) error {
 
 	z.writeLock()
 	defer z.writeUnlock()
-
-	zfsstat.Inc(zfsstat.OpZfsDestroy)
 
 	// -R destroys dependents, including clones outside this hierarchy.
 	// -f forces the unmount of anything still mounted.
@@ -85,8 +69,7 @@ func (z *ZFS) destroy(ctx context.Context, name string) error {
 // It destroys the bases first, because -R takes each base's snapshots and the
 // clones made from them with it, and then sweeps up whatever clones are left.
 //
-// Unlike the recursive walk this replaces, it destroys only datasets whose
-// names zdap generated. A dataset someone else put under the pool is left
+// It destroys only datasets whose names zdap generated. A dataset someone else put under the pool is left
 // alone and reported, rather than being destroyed along with everything else.
 //
 // A failure on one dataset does not stop the rest: this is a cleanup command,

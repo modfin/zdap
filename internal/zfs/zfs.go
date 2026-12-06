@@ -61,8 +61,8 @@ func (rt Runtime) props() map[string]string {
 // The layout carries no zone, so a zdap timestamp is UTC by convention. Use
 // FormatTimestamp and ParseTimestamp rather than time.Format and time.Parse so
 // that the convention cannot drift: stamping local wall clock and reading it
-// back as UTC shifts the instant by the host's offset, which used to let a
-// claimed clone outlive its TTL by an hour on a host that was not on UTC.
+// back as UTC shifts the instant by the host's offset, which would let a
+// claimed clone outlive its TTL on a host that is not on UTC.
 const TimestampFormat = "2006-01-02T15.04.05"
 
 // FormatTimestamp renders a time as a zdap timestamp, in UTC.

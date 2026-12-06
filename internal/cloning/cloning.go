@@ -295,9 +295,6 @@ func createClone(lst *zfs.Listing, owner string, snap string, r internal.Resourc
 		return nil, err
 	}
 
-	// Marking the clone healthy used to mean opening the whole pool, listing
-	// every clone and keeping the matching handle; the property is written by
-	// name instead.
 	fmt.Printf("Setting healthy for %s\n", cloneName)
 	err = z.SetUserProperty(cloneName, zfs.PropHealthy, "true")
 	if err != nil {

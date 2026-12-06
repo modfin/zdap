@@ -266,11 +266,10 @@ type imageClient interface {
 
 // EnsureImage pulls a database image unless the docker host already has it.
 //
-// zdapd used to rely on someone having pulled every image by hand. That held
-// while a host only ever ran the image in its resource file, but a clone now
-// runs the image its base was restored with, which can be one the resource
-// file has moved on from -- and long enough ago for it to have been pruned. A
-// host that receives bases over replication may never have run it at all.
+// A clone runs the image its base was restored with, which can be one the
+// resource file has moved on from -- and long enough ago for it to have been
+// pruned. A host that receives bases over replication may never have run it at
+// all.
 //
 // It waits for the whole pull and fails on an error reported inside the pull
 // stream, which reading the stream to the end does not: a pull that is denied
@@ -362,12 +361,12 @@ func removeContainer(docker *client.Client, id string) error {
 // needs it once, to know when the database has started, so it probes every
 // second during the start period and then only once a day.
 //
-// It used to probe every second for the whole life of the container, and so
-// kept connecting while the database shut down. On 2026-11-29 one of those
-// connections arrived during pylon's shutdown checkpoint and exited with code 2,
-// which PostgreSQL 10 treats as a crash: the shutdown was aborted and the base
-// was refused. The first successful probe ends the start period, so after that
-// nothing connects until the daily probe, long after the restore is done.
+// Probing for the whole life of the container would keep connecting while the
+// database shuts down, and a probe that lands during the shutdown checkpoint
+// and exits with code 2 is treated as a crash by PostgreSQL 10: the shutdown is
+// aborted and the base refused. The first successful probe ends the start
+// period, so after that nothing connects until the daily probe, long after the
+// restore is done.
 //
 // The start period is generous because a probe that fails after it is not
 // retried for a day, and the wait for a healthy container has no timeout.
@@ -386,8 +385,8 @@ func baseHealthcheck(test string) *container.HealthConfig {
 // docker kills it. PostgreSQL writes its shutdown checkpoint in that time, and a
 // restore that runs with checkpoints pushed out (checkpoint_timeout and
 // max_wal_size in restore_params) leaves that checkpoint everything it wrote.
-// The old 60 s was a race: on 2026-11-24 an irma-v3 restore was killed in the
-// middle of it and snapshotted with 15 GB of WAL that every clone had to replay.
+// A container killed part way through it leaves WAL that every clone would
+// have to replay, which is why the base is then refused.
 const baseStopTimeout = 15 * time.Minute
 
 // containerStopper is the part of the docker client that stopping a container

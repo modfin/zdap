@@ -15,17 +15,17 @@ import (
 // gate came first rather than the pool simply not existing.
 func Test_Recv_refusesUnauthorizedDatasets(t *testing.T) {
 	r := NewReceiver("zdap/databases", func(resource string) bool {
-		return resource == "postgres-carrel"
+		return resource == "postgres-app"
 	})
 
 	for name, dataset := range map[string]string{
 		"not a base name":        "tank/anything",
 		"path traversal":         "../../../etc/passwd",
-		"a clone, not a base":    "zdap-postgres-carrel-base-2026-11-22T10.54.02-clone-2026-11-22T11.00.00.abc",
-		"snapshot suffix":        "zdap-postgres-carrel-base-2026-11-22T10.54.02@snap",
+		"a clone, not a base":    "zdap-postgres-app-base-2026-11-22T10.54.02-clone-2026-11-22T11.00.00.abc",
+		"snapshot suffix":        "zdap-postgres-app-base-2026-11-22T10.54.02@snap",
 		"resource not on node":   "zdap-postgres-elsewhere-base-2026-11-22T10.54.02",
 		"empty":                  "",
-		"plausible but bogus ts": "zdap-postgres-carrel-base-tomorrow",
+		"plausible but bogus ts": "zdap-postgres-app-base-tomorrow",
 	} {
 		err := r.Recv(context.Background(), dataset, strings.NewReader(""))
 		assert.Error(t, err, name)
@@ -39,7 +39,7 @@ func Test_Recv_refusesUnauthorizedDatasets(t *testing.T) {
 func Test_ResumeToken_refusesUnauthorizedDatasets(t *testing.T) {
 	r := NewReceiver("zdap/databases", func(string) bool { return false })
 
-	_, err := r.ResumeToken(context.Background(), "zdap-postgres-carrel-base-2026-11-22T10.54.02")
+	_, err := r.ResumeToken(context.Background(), "zdap-postgres-app-base-2026-11-22T10.54.02")
 	var rejected *Rejected
 	assert.True(t, errors.As(err, &rejected), "got %v", err)
 	assert.Contains(t, err.Error(), "not configured on this node")
@@ -52,7 +52,7 @@ func Test_ResumeToken_refusesUnauthorizedDatasets(t *testing.T) {
 func Test_Recv_authorizedNameReachesZfs(t *testing.T) {
 	r := NewReceiver("zdap/databases", func(string) bool { return true })
 
-	err := r.Recv(context.Background(), "zdap-postgres-carrel-base-2026-11-22T10.54.02", strings.NewReader(""))
+	err := r.Recv(context.Background(), "zdap-postgres-app-base-2026-11-22T10.54.02", strings.NewReader(""))
 	assert.Error(t, err)
 
 	var rejected *Rejected

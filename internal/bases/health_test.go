@@ -7,7 +7,7 @@ import (
 
 // The restore container must not keep being probed once it is up: every probe
 // is a connection, and a connection that lands during the shutdown checkpoint
-// can make PostgreSQL 10 abort the shutdown (pylon, 2026-11-29).
+// can make PostgreSQL 10 abort the shutdown.
 func TestBaseHealthcheckOnlyProbesWhileStarting(t *testing.T) {
 	hc := baseHealthcheck("echo SELECT 1 | psql -U postgres")
 
@@ -18,7 +18,7 @@ func TestBaseHealthcheckOnlyProbesWhileStarting(t *testing.T) {
 		t.Errorf("StartInterval = %s, want 1s so a started database is noticed at once", hc.StartInterval)
 	}
 	// Longer than any restore, so no probe runs during the restore or the stop
-	// that follows it. jamboree takes over 6 h.
+	// that follows it. Large restores take hours.
 	if hc.Interval < 12*time.Hour {
 		t.Errorf("Interval = %s, want it longer than any restore", hc.Interval)
 	}
