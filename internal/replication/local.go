@@ -20,7 +20,11 @@ func RefreshClonePool(ctx context.Context, m *config.TLSMaterial, addr, resource
 	if err != nil {
 		return false, err
 	}
-	hc := &http.Client{Transport: &http.Transport{TLSClientConfig: m.SelfTLS()}}
+	tlsConfig, err := m.SelfTLS()
+	if err != nil {
+		return false, err
+	}
+	hc := &http.Client{Transport: &http.Transport{TLSClientConfig: tlsConfig}}
 	defer hc.CloseIdleConnections()
 	resp, err := hc.Do(req)
 	if err != nil {
