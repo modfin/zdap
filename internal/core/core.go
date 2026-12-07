@@ -591,8 +591,14 @@ func (c *Core) CreateBaseAndSnap(ctx context.Context, resourceName string, useEx
 		if err := bases.RetireRestoreContainer(c.docker, latestBase); err != nil {
 			return fmt.Errorf("%w; if the database in %s is known to be good, remove the container and run this again", err, latestBase)
 		}
-		t := time.Now()
-		fmt.Printf("snapping %s at %s\n", latestBase, zfs.FormatTimestamp(t))
+		// Stamped with the base's own time, as a build stamps it, not with
+		// the time of this command: the snapshot is found again by that
+		// time, and the newest snapshot is picked by it.
+		t, err := zfs.BaseTime(latestBase)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("snapping %s\n", latestBase)
 		if err := c.z.SnapDataset(latestBase, r.Name, t); err != nil {
 			return err
 		}

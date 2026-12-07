@@ -3,6 +3,7 @@ package zfs
 import (
 	"fmt"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 )
@@ -86,6 +87,17 @@ func (z *ZFS) Pool() string { return z.pool }
 
 func (z *ZFS) GetDatasetBaseNameAt(name string, at time.Time) string {
 	return fmt.Sprintf("zdap-%s-base-%s", name, FormatTimestamp(at))
+}
+
+// BaseTime is the time in a base's name. It is also the zdap:created_at of the
+// base and of its snapshot, and has to be: a snapshot is found again by
+// rebuilding its name from its zdap:created_at (GetDatasetSnapNameAt).
+func BaseTime(name string) (time.Time, error) {
+	if !IsBaseName(name) {
+		return time.Time{}, fmt.Errorf("%q is not a zdap base name", name)
+	}
+	const sep = "-base-"
+	return ParseTimestamp(name[strings.LastIndex(name, sep)+len(sep):])
 }
 
 func (z *ZFS) NewDatasetBaseName(name string, t time.Time) string {
