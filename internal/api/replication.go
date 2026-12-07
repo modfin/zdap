@@ -37,7 +37,9 @@ func StartReplication(ctx context.Context, cfg *config.Config, app *core.Core, z
 
 	// A received base is only used once the pool runs, so tell it, as a build
 	// on this node does.
-	recv := replication.NewReceiver(z.Pool(), servesResource(app), app.TriggerClonePool)
+	recv := replication.NewReceiver(z.Pool(), servesResource(app), func(resource string) {
+		app.TriggerClonePool(resource)
+	})
 	client := replication.NewClient(m, cfg.ReplicationPort, app.ReplicationPeers)
 	jobs := newJobs()
 
@@ -63,6 +65,22 @@ func StartReplication(ctx context.Context, cfg *config.Config, app *core.Core, z
 			return app.CreateBaseAndSnap(ctx, resource, false)
 		})
 		return c.JSON(http.StatusAccepted, map[string]string{"job": id})
+	})
+
+	// Clone pools only run in the daemon, so a base made by another zdapd
+	// command, such as `zdapd create snap`, is not used until the pool's next
+	// hourly pass. That command calls this to have the pool run now. It is
+	// here rather than on the developer API because only a node should be
+	// able to ask.
+	e.POST("/replication/resources/:resource/clone-pool/refresh", func(c *echo.Context) error {
+		resource := c.Param("resource")
+		if !app.HasResource(resource) {
+			return c.JSON(http.StatusNotFound, map[string]string{"error": "no such resource"})
+		}
+		if !app.TriggerClonePool(resource) {
+			return c.NoContent(http.StatusNoContent) // the resource has no pool
+		}
+		return c.NoContent(http.StatusAccepted)
 	})
 
 	// Push an already-built base to explicit targets. The targets come from the

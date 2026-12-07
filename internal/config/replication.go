@@ -1,8 +1,10 @@
 package config
 
 import (
+	"bytes"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"fmt"
 	"os"
 )
@@ -110,5 +112,39 @@ func (m *TLSMaterial) ClientTLS() *tls.Config {
 		RootCAs:      m.CAs,
 		MinVersion:   tls.VersionTLS13,
 		NextProtos:   http1Only,
+	}
+}
+
+// SelfTLS is the config for a zdapd command talking to the daemon on its own
+// host through the replication listener. The daemon is reached on the loopback
+// address, which a node's certificate has no reason to name, so the host name
+// is not checked. In its place the daemon has to present this node's own
+// certificate, which is a narrower check than any name: no other node, and
+// nothing else listening on the port, holds it.
+func (m *TLSMaterial) SelfTLS() *tls.Config {
+	own := m.Cert.Certificate[0]
+	return &tls.Config{
+		Certificates: []tls.Certificate{m.Cert},
+		MinVersion:   tls.VersionTLS13,
+		NextProtos:   http1Only,
+		// The default verification would insist on the host name. It is
+		// replaced, not dropped: VerifyConnection checks the chain and the
+		// certificate itself.
+		InsecureSkipVerify: true,
+		VerifyConnection: func(cs tls.ConnectionState) error {
+			if len(cs.PeerCertificates) == 0 {
+				return errors.New("the replication listener presented no certificate")
+			}
+			leaf := cs.PeerCertificates[0]
+			if !bytes.Equal(leaf.Raw, own) {
+				return fmt.Errorf("the replication listener presented %q, not this node's certificate", leaf.Subject)
+			}
+			intermediates := x509.NewCertPool()
+			for _, c := range cs.PeerCertificates[1:] {
+				intermediates.AddCert(c)
+			}
+			_, err := leaf.Verify(x509.VerifyOptions{Roots: m.CAs, Intermediates: intermediates})
+			return err
+		},
 	}
 }

@@ -15,7 +15,6 @@ import (
 
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
-	"github.com/modfin/henry/slicez"
 	"github.com/modfin/zdap"
 	"github.com/modfin/zdap/internal"
 	"github.com/modfin/zdap/internal/bases"
@@ -264,15 +263,35 @@ func (c *Core) syncClonePools(set *resourceSet) {
 }
 
 // TriggerClonePool asks a resource's clone pool to run now rather than at its
-// next hourly pass, for when a new base has arrived. Does nothing for a
-// resource without a pool.
+// next hourly pass, for when a new base has arrived. It reports whether the
+// resource has a pool in this process: pools only run in `zdapd serve`, so a
+// base made by another zdapd command has to be reported to the daemon.
 //
 // The pool is looked up at the call rather than captured earlier, because a
 // reload may have replaced it in the meantime.
-func (c *Core) TriggerClonePool(resource string) {
-	if pool := c.poolFor(resource); pool != nil {
-		pool.TriggerGC()
+func (c *Core) TriggerClonePool(resource string) bool {
+	pool := c.poolFor(resource)
+	if pool == nil {
+		return false
 	}
+	pool.TriggerGC()
+	return true
+}
+
+// latestBaseOf is the newest of a resource's bases, whether it finished or
+// not. The timestamp in a base name sorts as text.
+func latestBaseOf(bases []string, resource string) (string, error) {
+	rx := regexp.MustCompile("^zdap-" + regexp.QuoteMeta(resource) + `-base-\d{4}-\d{2}-\d{2}T\d{2}\.\d{2}\.\d{2}$`)
+	var latest string
+	for _, b := range bases {
+		if rx.MatchString(b) && b > latest {
+			latest = b
+		}
+	}
+	if latest == "" {
+		return "", fmt.Errorf("no bases for resource '%s' found", resource)
+	}
+	return latest, nil
 }
 
 // poolFor is the clone pool for a resource, or nil if it has none.
@@ -556,21 +575,30 @@ func (c *Core) CreateBaseAndSnap(ctx context.Context, resourceName string, useEx
 		if err != nil {
 			return err
 		}
-		bs := lst.Bases()
-		resourceRx, err := regexp.Compile("^zdap-" + resourceName + "-base.*")
+		latestBase, err := latestBaseOf(lst.Bases(), resourceName)
 		if err != nil {
 			return err
 		}
-		resourceBases := slicez.Filter(bs, func(b string) bool {
-			return resourceRx.MatchString(b)
-		})
-		if len(resourceBases) == 0 {
-			return fmt.Errorf("no bases for resource '%s' found", resourceName)
+		if slices.ContainsFunc(lst.Snaps(), func(s servermodel.ServerInternalSnapshot) bool {
+			return s.Name == latestBase+"@snap"
+		}) {
+			return fmt.Errorf("the latest base of %s, %s, is already snapshotted", resourceName, latestBase)
 		}
-		latestBase := slicez.Reverse(slicez.Sort(resourceBases))[0]
+		// A restore that failed leaves its container running on the base.
+		// Snapshotting under a running database would give every clone a crash
+		// recovery, so it is shut down first, the same way a restore that
+		// succeeded is.
+		if err := bases.RetireRestoreContainer(c.docker, latestBase); err != nil {
+			return fmt.Errorf("%w; if the database in %s is known to be good, remove the container and run this again", err, latestBase)
+		}
 		t := time.Now()
 		fmt.Printf("snapping %s at %s\n", latestBase, zfs.FormatTimestamp(t))
-		return c.z.SnapDataset(latestBase, r.Name, t)
+		if err := c.z.SnapDataset(latestBase, r.Name, t); err != nil {
+			return err
+		}
+		c.TriggerClonePool(resourceName)
+		c.replicateBase(r, latestBase)
+		return nil
 	}
 	dataset, err := bases.CreateBaseAndSnap(c.configDir, r, c.docker, c.z, func() {
 		c.TriggerClonePool(resourceName)

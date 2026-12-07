@@ -352,6 +352,39 @@ func DestroyClone(cloneName string, docker *client.Client, z *zfs.ZFS) error {
 	return z.Destroy(cloneName)
 }
 
+// restoreContainer is the part of the docker client that retiring a restore
+// container needs, so tests can stand in for it.
+type restoreContainer interface {
+	containerStopper
+	ContainerInspect(ctx context.Context, id string, options client.ContainerInspectOptions) (client.ContainerInspectResult, error)
+	ContainerRemove(ctx context.Context, id string, options client.ContainerRemoveOptions) (client.ContainerRemoveResult, error)
+}
+
+// RetireRestoreContainer stops and removes the container a base was restored
+// in, for a base that is being snapshotted after its restore failed and was
+// finished by hand. The container is named after the base, and a failed
+// restore leaves it running.
+//
+// The stop is held to the same standard as at the end of a restore: a
+// database that does not shut down cleanly is refused, and the container is
+// left for inspection. A base whose container is already gone has nothing to
+// retire.
+func RetireRestoreContainer(docker restoreContainer, base string) error {
+	ctx := context.Background()
+	if _, err := docker.ContainerInspect(ctx, base, client.ContainerInspectOptions{}); err != nil {
+		if cerrdefs.IsNotFound(err) {
+			return nil
+		}
+		return err
+	}
+	fmt.Println("Container", base, "is being stopped")
+	if err := stopBaseContainer(docker, base, base); err != nil {
+		return err
+	}
+	_, err := docker.ContainerRemove(ctx, base, client.ContainerRemoveOptions{Force: true})
+	return err
+}
+
 func removeContainer(docker *client.Client, id string) error {
 	_, err := docker.ContainerRemove(context.Background(), id, client.ContainerRemoveOptions{Force: true})
 	return err
