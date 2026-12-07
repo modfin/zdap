@@ -134,7 +134,7 @@ func main() {
 						Flags: []cli.Flag{
 							&cli.BoolFlag{
 								Name:  "use-existing",
-								Usage: "only create snap if base exists",
+								Usage: "snapshot the latest base as it is, such as one whose failed restore was finished by hand, stopping its restore container first",
 							},
 						},
 						Action: func(c *cli.Context) error {
@@ -145,6 +145,10 @@ func main() {
 								err := app.CreateBaseAndSnap(c.Context, resource, c.Bool("use-existing"))
 								if err != nil {
 									return err
+								}
+								// The clone pool runs in `zdapd serve`, not here.
+								if r, ok := app.GetResource(resource); ok && r.ClonePool.MinClones > 0 {
+									refreshDaemonClonePool(c.Context, tlsMaterial, config.Get().ReplicationPort, resource)
 								}
 							}
 							return nil
