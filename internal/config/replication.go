@@ -116,35 +116,41 @@ func (m *TLSMaterial) ClientTLS() *tls.Config {
 }
 
 // SelfTLS is the config for a zdapd command talking to the daemon on its own
-// host through the replication listener. The daemon is reached on the loopback
-// address, which a node's certificate has no reason to name, so the host name
-// is not checked. In its place the daemon has to present this node's own
-// certificate, which is a narrower check than any name: no other node, and
-// nothing else listening on the port, holds it.
-func (m *TLSMaterial) SelfTLS() *tls.Config {
-	own := m.Cert.Certificate[0]
+// host through the replication listener.
+//
+// The daemon is dialled on the loopback address, which a node's certificate
+// has no reason to name, so the connection is verified against a name the
+// node's own certificate does carry: the usual check of chain and host name,
+// with the host name taken from the certificate this daemon should present. On
+// top of that the daemon has to present exactly that certificate, which is a
+// narrower check than any name: no other node, and nothing else listening on
+// the port, holds it.
+func (m *TLSMaterial) SelfTLS() (*tls.Config, error) {
+	own, err := x509.ParseCertificate(m.Cert.Certificate[0])
+	if err != nil {
+		return nil, fmt.Errorf("could not read this node's certificate: %w", err)
+	}
+	var name string
+	switch {
+	case len(own.IPAddresses) > 0:
+		name = own.IPAddresses[0].String()
+	case len(own.DNSNames) > 0:
+		name = own.DNSNames[0]
+	default:
+		return nil, fmt.Errorf("this node's certificate (%s) names no address or host name to verify the daemon against", own.Subject)
+	}
 	return &tls.Config{
 		Certificates: []tls.Certificate{m.Cert},
+		RootCAs:      m.CAs,
+		ServerName:   name,
 		MinVersion:   tls.VersionTLS13,
 		NextProtos:   http1Only,
-		// The default verification would insist on the host name. It is
-		// replaced, not dropped: VerifyConnection checks the chain and the
-		// certificate itself.
-		InsecureSkipVerify: true,
+		// Runs after the chain and host name have been verified.
 		VerifyConnection: func(cs tls.ConnectionState) error {
-			if len(cs.PeerCertificates) == 0 {
-				return errors.New("the replication listener presented no certificate")
+			if len(cs.PeerCertificates) == 0 || !bytes.Equal(cs.PeerCertificates[0].Raw, own.Raw) {
+				return errors.New("the replication listener on this host did not present this node's certificate")
 			}
-			leaf := cs.PeerCertificates[0]
-			if !bytes.Equal(leaf.Raw, own) {
-				return fmt.Errorf("the replication listener presented %q, not this node's certificate", leaf.Subject)
-			}
-			intermediates := x509.NewCertPool()
-			for _, c := range cs.PeerCertificates[1:] {
-				intermediates.AddCert(c)
-			}
-			_, err := leaf.Verify(x509.VerifyOptions{Roots: m.CAs, Intermediates: intermediates})
-			return err
+			return nil
 		},
-	}
+	}, nil
 }

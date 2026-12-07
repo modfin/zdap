@@ -56,7 +56,8 @@ func newTestCA(t *testing.T) *testCA {
 	return &testCA{cert: cert, key: key, pool: pool}
 }
 
-// node issues the certificate and key of a node at ip.
+// node issues the certificate and key of a node at ip, or of a node whose
+// certificate names no address when ip is empty.
 func (ca *testCA) node(t *testing.T, name, ip string) *config.TLSMaterial {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -70,7 +71,9 @@ func (ca *testCA) node(t *testing.T, name, ip string) *config.TLSMaterial {
 		NotAfter:     time.Now().Add(time.Hour),
 		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
-		IPAddresses:  []net.IP{net.ParseIP(ip)},
+	}
+	if ip != "" {
+		tmpl.IPAddresses = []net.IP{net.ParseIP(ip)}
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, ca.cert, &key.PublicKey, ca.key)
 	if err != nil {
@@ -146,7 +149,10 @@ func TestReplicationListenerRefusesAClientWithoutACertificate(t *testing.T) {
 	self := ca.node(t, "node01", "192.0.2.1")
 	addr, got := listener(t, self, http.StatusAccepted)
 
-	noCert := self.SelfTLS()
+	noCert, err := self.SelfTLS()
+	if err != nil {
+		t.Fatal(err)
+	}
 	noCert.Certificates = nil
 	hc := &http.Client{Transport: &http.Transport{TLSClientConfig: noCert}}
 	resp, err := hc.Post("https://"+addr+"/replication/resources/postgres-shop/clone-pool/refresh", "", nil)
@@ -156,5 +162,44 @@ func TestReplicationListenerRefusesAClientWithoutACertificate(t *testing.T) {
 	}
 	if got.Method != "" {
 		t.Error("the listener saw a request from a client without a certificate")
+	}
+}
+
+// The daemon is verified against a name in this node's own certificate, so a
+// certificate that names nothing cannot be used, rather than skipping the check.
+func TestRefreshClonePoolNeedsANameInTheCertificate(t *testing.T) {
+	ca := newTestCA(t)
+	self := ca.node(t, "node01", "")
+	addr, got := listener(t, self, http.StatusAccepted)
+
+	_, err := RefreshClonePool(context.Background(), self, addr, "postgres-shop")
+	if err == nil || !strings.Contains(err.Error(), "names no address") {
+		t.Errorf("err = %v, want it to say the certificate names no address", err)
+	}
+	if got.Method != "" {
+		t.Error("the listener saw a request")
+	}
+}
+
+// A node known by a host name rather than an address is verified by that name.
+func TestRefreshClonePoolWithAHostName(t *testing.T) {
+	ca := newTestCA(t)
+	self := ca.node(t, "node01", "")
+	leaf, err := x509.ParseCertificate(self.Cert.Certificate[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Reissue with a DNS name only.
+	tmpl := *leaf
+	tmpl.DNSNames = []string{"node01.example.com"}
+	der, err := x509.CreateCertificate(rand.Reader, &tmpl, ca.cert, leaf.PublicKey, ca.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	self.Cert.Certificate = [][]byte{der}
+
+	addr, _ := listener(t, self, http.StatusAccepted)
+	if pooled, err := RefreshClonePool(context.Background(), self, addr, "postgres-shop"); err != nil || !pooled {
+		t.Errorf("RefreshClonePool = %v, %v; want true, nil", pooled, err)
 	}
 }
