@@ -14,6 +14,7 @@ import (
 	"github.com/labstack/echo/v5/middleware"
 	"github.com/modfin/zdap/internal/config"
 	"github.com/modfin/zdap/internal/core"
+	"github.com/modfin/zdap/internal/fileset"
 	"github.com/modfin/zdap/internal/jobs"
 	"github.com/modfin/zdap/internal/replication"
 	"github.com/modfin/zdap/internal/zfs"
@@ -151,6 +152,20 @@ func StartReplication(ctx context.Context, cfg *config.Config, app *core.Core, z
 			return c.JSON(http.StatusNotFound, map[string]string{"error": "no such job"})
 		}
 		return c.JSON(http.StatusOK, j)
+	})
+
+	// The node's resource configuration as it is on disk: each
+	// *.resource.yml with the files it references. Read per request rather
+	// than taken from what is loaded, so that a controller sees a file that
+	// does not parse -- zdapd keeps running on the last set that did -- and
+	// a script edited since the last reload. Only a node and the controller
+	// can ask: the files include the resources' docker env.
+	e.GET("/replication/config", func(c *echo.Context) error {
+		sets, err := fileset.Read(app.ConfigDir())
+		if err != nil {
+			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		}
+		return c.JSON(http.StatusOK, map[string]any{"sets": sets})
 	})
 
 	// The output of a job's scripts and zdapd's own notes on it, line by

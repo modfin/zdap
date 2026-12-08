@@ -541,6 +541,9 @@ func (c *Core) replicateBase(ctx context.Context, r internal.Resource, dataset s
 	}
 }
 
+// ConfigDir is the directory the node reads its resources from.
+func (c *Core) ConfigDir() string { return c.configDir }
+
 // Jobs is the node's job registry.
 func (c *Core) Jobs() *jobs.Registry { return c.jobs }
 
