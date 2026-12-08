@@ -101,3 +101,42 @@ func Test_configPages(t *testing.T) {
 	out = render(t, "version", "layout", versionView{Version: vs[0], Instance: in[1], Previous: &prev, Diffs: diffSets(prev.Set, vs[0].Set)})
 	wantIn(t, out, "a different base", `class="op43"`, "CREATE ROLE filedup;")
 }
+
+func Test_flowOnPages(t *testing.T) {
+	in := insts()
+	for id, i := range in {
+		i.APIAddr, i.ReplicationPort = "127.0.0.1:4321"+string(rune('0'+id)), 43219+int(id)
+		in[id] = i
+	}
+	// zdapd-1 builds A and sends to zdapd-2 (A, receives) and zdapd-3 (B).
+	// zdapd-4 is on A, builds nothing and nobody sends to it.
+	vs := []store.ConfigVersion{
+		version(1, 1, yml+"cron: 00 1 * * *\nreplicate_to: [\"127.0.0.1:43221\", \"127.0.0.1:43222\"]\n", creation),
+		version(2, 2, yml, creation),
+		version(3, 3, yml+"cron: 00 2 * * *\n", fixed),
+		version(4, 4, yml, creation),
+	}
+	var snaps []*fleet.Snapshot
+	for i := int64(1); i <= 4; i++ {
+		snaps = append(snaps, &fleet.Snapshot{Instance: in[i]})
+	}
+	g := group(vs, in)
+	checkFlow(t.Context(), g, snaps)
+	flows := map[int64]member{}
+	for _, vr := range g {
+		for _, m := range vr.Members {
+			flows[m.Instance.ID] = *m
+		}
+	}
+	if !flows[1].Flow.Problems() || flows[2].Flow.Problems() || !flows[4].Flow.Starved || flows[3].Flow.Problems() {
+		t.Fatalf("flows: 1 %v, 2 %v, 3 %v, 4 starved %v", flows[1].Flow.Problems(), flows[2].Flow.Problems(), flows[3].Flow.Problems(), flows[4].Flow.Starved)
+	}
+
+	out := render(t, "resource", "layout", resourceView{Resource: "postgres-jamboree", Variants: g})
+	wantIn(t, out, "zdapd-3 builds a different base from this resource", "nobody: it builds nothing", "not to zdapd-4, on the same variant", "builds it")
+
+	m1 := flows[1]
+	row := resourceRow{Resource: "postgres-jamboree", Variants: len(g), Problems: 2, Cells: []*member{&m1}}
+	out = render(t, "resources", "layout", resourcesView{Snaps: snaps[:1], Rows: []resourceRow{row}})
+	wantIn(t, out, "replicate_to: 2 problems", `<span class="flowbad" title="replicate_to 127.0.0.1:43222: zdapd-3 builds a different base from this resource. ">!</span>`)
+}

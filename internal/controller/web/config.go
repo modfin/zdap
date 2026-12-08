@@ -1,7 +1,9 @@
 package web
 
 import (
+	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/url"
 	"sort"
@@ -41,6 +43,9 @@ type member struct {
 	Diffs       []fileDiff
 	Cron        string
 	ReplicateTo []string
+	// Flow is how the member's bases come and go, checked against the
+	// sharing rule.
+	Flow sharing.Flow
 }
 
 type fileDiff struct {
@@ -143,6 +148,43 @@ func group(vs []store.ConfigVersion, insts map[int64]store.Instance) []*variant 
 	return out
 }
 
+// checkFlow fills in every member's Flow for one resource.
+func checkFlow(ctx context.Context, variants []*variant, snaps []*fleet.Snapshot) {
+	all := make([]sharing.Peer, 0, len(snaps))
+	for _, sn := range snaps {
+		all = append(all, peer(sn.Instance))
+	}
+	var members []sharing.Member
+	for _, vr := range variants {
+		for _, m := range vr.Members {
+			members = append(members, sharing.Member{Peer: peer(m.Instance), BaseKey: vr.BaseKey, Cron: m.Cron, ReplicateTo: m.ReplicateTo})
+		}
+	}
+	// A replicate_to entry can name a host where the instance was added by
+	// address. Looked up once per name per page.
+	cache := map[string][]string{}
+	lookup := func(host string) []string {
+		if ips, ok := cache[host]; ok {
+			return ips
+		}
+		lctx, cancel := context.WithTimeout(ctx, time.Second)
+		defer cancel()
+		ips, _ := net.DefaultResolver.LookupHost(lctx, host)
+		cache[host] = ips
+		return ips
+	}
+	flows := sharing.CheckFlow(members, all, lookup)
+	for _, vr := range variants {
+		for _, m := range vr.Members {
+			m.Flow = flows[m.Instance.ID]
+		}
+	}
+}
+
+func peer(i store.Instance) sharing.Peer {
+	return sharing.Peer{ID: i.ID, Name: i.Name, Host: i.Host(), ReplicationPort: i.ReplicationPort}
+}
+
 func firstSeen(v *variant) time.Time {
 	t := v.Members[0].Version.FirstSeen
 	for _, m := range v.Members {
@@ -165,6 +207,9 @@ type resourceRow struct {
 	// resource.
 	Cells    []*member
 	Variants int
+	// Problems counts the instances whose bases of this resource do not
+	// flow as the sharing rule says.
+	Problems int
 }
 
 func (s *Server) loadConfig(c *echo.Context) ([]*fleet.Snapshot, map[string][]store.ConfigVersion, map[int64]store.Instance, error) {
@@ -201,8 +246,12 @@ func (s *Server) resources(c *echo.Context) error {
 	for name, vs := range byRes {
 		row := resourceRow{Resource: name, Cells: make([]*member, len(snaps))}
 		variants := group(vs, insts)
+		checkFlow(c.Request().Context(), variants, snaps)
 		for _, vr := range variants {
 			for _, m := range vr.Members {
+				if m.Flow.Problems() {
+					row.Problems++
+				}
 				for n, sn := range snaps {
 					if sn.Instance.ID == m.Instance.ID {
 						row.Cells[n] = m
@@ -248,6 +297,7 @@ func (s *Server) resource(c *echo.Context) error {
 		return c.String(http.StatusNotFound, "no instance has a resource "+name)
 	}
 	v := resourceView{Resource: name, Variants: group(vs, insts)}
+	checkFlow(c.Request().Context(), v.Variants, snaps)
 	has := map[int64]bool{}
 	letters := map[string]string{}
 	for _, vr := range v.Variants {

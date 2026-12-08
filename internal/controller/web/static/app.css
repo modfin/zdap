@@ -127,3 +127,7 @@ details.file { background: var(--panel); border: 1px solid var(--line); border-r
 details.file summary { padding: 6px 10px; cursor: pointer; }
 .filebody { margin: 0; padding: 10px; border-top: 1px solid var(--line); font-family: var(--mono); font-size: 12px;
             white-space: pre-wrap; word-break: break-all; max-height: 60vh; overflow: auto; }
+
+.flowbad { display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 4px; font-weight: 700;
+           color: #fff; background: var(--bad); cursor: help; }
+.matrix tr.problems td:first-child { box-shadow: inset 3px 0 var(--bad); }

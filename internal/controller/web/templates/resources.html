@@ -4,7 +4,7 @@
 <div class="head">
   <div>
     <h1>Resources</h1>
-    <p class="sub">Each instance's resource configuration, as read from its config directory. Instances with the same letter for a resource build the same base from it, so bases can flow between them. A <b>*</b> means the same base but other clone settings.</p>
+    <p class="sub">Each instance's resource configuration, as read from its config directory. Instances with the same letter for a resource build the same base from it, so bases can flow between them. A <b>*</b> means the same base but other clone settings. <span class="bad">!</span> means bases do not flow as they should: an instance that builds nothing and gets no base, or a <code>replicate_to</code> entry that reaches no instance on the same variant.</p>
   </div>
   <form method="post" action="/config/refresh"><button type="submit" class="quiet">Read configs now</button></form>
 </div>
@@ -18,9 +18,9 @@
   </thead>
   <tbody>
   {{range .Rows}}
-  <tr class="{{if gt .Variants 1}}split{{end}}">
-    <td><a href="/resources/{{path .Resource}}">{{.Resource}}</a>{{if gt .Variants 1}}<div class="sub warn">{{.Variants}} variants</div>{{end}}</td>
-    {{range .Cells}}<td class="c">{{if .}}<span class="var v{{.Letter}}" title="base {{key .Version.BaseKey}}{{with .Version.Error}} · {{.}}{{end}}">{{.Letter}}{{if .Other}}*{{end}}</span>
+  <tr class="{{if gt .Variants 1}}split{{end}}{{if .Problems}} problems{{end}}">
+    <td><a href="/resources/{{path .Resource}}">{{.Resource}}</a>{{if gt .Variants 1}}<div class="sub warn">{{.Variants}} variants</div>{{end}}{{if .Problems}}<div class="sub bad">replicate_to: {{.Problems}} problem{{if gt .Problems 1}}s{{end}}</div>{{end}}</td>
+    {{range .Cells}}<td class="c">{{if .}}<span class="var v{{.Letter}}" title="base {{key .Version.BaseKey}}{{with .Version.Error}} · {{.}}{{end}}">{{.Letter}}{{if .Other}}*{{end}}</span>{{if .Flow.Problems}}<span class="flowbad" title="{{template "flowproblems" .Flow}}">!</span>{{end}}
       <div class="sub">{{if .Cron}}<span title="cron {{.Cron}}">builds</span>{{else}}receives{{end}}{{with .ReplicateTo}} · →{{len .}}{{end}}</div>{{else}}<span class="sub">–</span>{{end}}</td>{{end}}
   </tr>
   {{else}}

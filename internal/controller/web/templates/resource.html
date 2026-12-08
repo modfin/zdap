@@ -11,14 +11,16 @@
 
 <div class="scroll">
 <table class="grid">
-  <thead><tr><th>Instance</th><th>Variant</th><th>Builds</th><th>Sends to</th><th>Files</th><th>Since</th></tr></thead>
+  <thead><tr><th>Instance</th><th>Variant</th><th>Builds</th><th>Sends to</th><th>Gets its base from</th><th>Files</th><th>Since</th></tr></thead>
   <tbody>
   {{range .Variants}}{{range .Members}}
   <tr>
     <td><a href="/instances/{{.Instance.ID}}">{{.Instance.Name}}</a></td>
     <td><span class="var v{{.Letter}}">{{.Letter}}{{if .Other}}*{{end}}</span>{{with .Version.Error}}<div class="sub bad">{{.}}</div>{{end}}</td>
     <td>{{if .Cron}}<span class="mono">{{.Cron}}</span>{{else}}<span class="sub">no cron</span>{{end}}</td>
-    <td>{{range .ReplicateTo}}<div class="mono">{{.}}</div>{{else}}<span class="sub">–</span>{{end}}</td>
+    <td>{{range .Flow.Targets}}<div><span class="mono">{{.Entry}}</span>{{if .Peer}} <span class="sub">{{.Peer.Name}}</span>{{end}}{{with .Problem}}<div class="bad">{{.}}</div>{{end}}</div>{{else}}<span class="sub">–</span>{{end}}
+      {{with .Flow.NotSentTo}}<div class="sub">not to {{range $i, $p := .}}{{if $i}}, {{end}}{{$p.Name}}{{end}}, on the same variant</div>{{end}}</td>
+    <td>{{if .Cron}}<div>builds it</div>{{end}}{{range .Flow.Feeders}}<div>{{.Name}}</div>{{end}}{{if .Flow.Starved}}<span class="bad">nobody: it builds nothing and no builder on its variant sends to it</span>{{end}}</td>
     <td><a class="mono" href="/config/{{.Version.ID}}">{{key .Version.Hash}}</a></td>
     <td>{{ts .Version.FirstSeen}}</td>
   </tr>
