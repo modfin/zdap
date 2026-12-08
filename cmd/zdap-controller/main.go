@@ -57,7 +57,7 @@ func serve(c *cli.Context) error {
 	}
 	defer st.Close()
 
-	fl := fleet.New(st, cfg.PollInterval, cfg.User, tlsCfg)
+	fl := fleet.New(st, cfg.PollInterval, cfg.ConfigInterval, cfg.User, tlsCfg)
 	ui, err := web.New(st, fl)
 	if err != nil {
 		return err

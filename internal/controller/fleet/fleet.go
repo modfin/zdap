@@ -14,10 +14,13 @@ import (
 	"net/url"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/modfin/zdap"
+	"github.com/modfin/zdap/internal/controller/sharing"
 	"github.com/modfin/zdap/internal/controller/store"
+	"github.com/modfin/zdap/internal/fileset"
 	"github.com/modfin/zdap/internal/jobs"
 )
 
@@ -40,6 +43,13 @@ type Snapshot struct {
 	// certificate, so it did not try.
 	JobsErr string
 	NoTLS   bool
+
+	// ConfigTried is when the instance's resource configuration was last
+	// asked for, ConfigRead when that last worked, and ConfigErr why it did
+	// not. The configuration itself is in the store.
+	ConfigTried time.Time
+	ConfigRead  time.Time
+	ConfigErr   string
 }
 
 // Up reports whether the developer API answered on the last poll.
@@ -109,11 +119,15 @@ func (s *Snapshot) OldestBase() time.Time {
 
 // Fleet polls instances and holds their snapshots.
 type Fleet struct {
-	store    *store.Store
-	interval time.Duration
-	user     string
-	api      *http.Client
-	mtls     *http.Client // nil without a controller certificate
+	store          *store.Store
+	interval       time.Duration
+	configInterval time.Duration
+	// configNow makes the next poll read every instance's configuration,
+	// whenever it was last read.
+	configNow atomic.Bool
+	user      string
+	api       *http.Client
+	mtls      *http.Client // nil without a controller certificate
 
 	mu    sync.RWMutex
 	snaps map[int64]*Snapshot
@@ -121,14 +135,15 @@ type Fleet struct {
 }
 
 // New makes a Fleet. tlsCfg may be nil.
-func New(st *store.Store, interval time.Duration, user string, tlsCfg *tls.Config) *Fleet {
+func New(st *store.Store, interval, configInterval time.Duration, user string, tlsCfg *tls.Config) *Fleet {
 	f := &Fleet{
-		store:    st,
-		interval: interval,
-		user:     user,
-		api:      &http.Client{Timeout: 5 * time.Second},
-		snaps:    map[int64]*Snapshot{},
-		kick:     make(chan struct{}, 1),
+		store:          st,
+		interval:       interval,
+		configInterval: configInterval,
+		user:           user,
+		api:            &http.Client{Timeout: 5 * time.Second},
+		snaps:          map[int64]*Snapshot{},
+		kick:           make(chan struct{}, 1),
 	}
 	if tlsCfg != nil {
 		f.mtls = &http.Client{
@@ -152,6 +167,12 @@ func (f *Fleet) Run(ctx context.Context) {
 		case <-f.kick:
 		}
 	}
+}
+
+// RefreshConfig reads every instance's configuration on a poll right away.
+func (f *Fleet) RefreshConfig() {
+	f.configNow.Store(true)
+	f.PollSoon()
 }
 
 // PollSoon asks for a poll now rather than at the next tick, for example after
@@ -207,13 +228,21 @@ func (f *Fleet) pollAll(ctx context.Context) {
 		slog.Error("could not list instances", "err", err)
 		return
 	}
+	readConfig := f.configNow.Swap(false)
+	f.mu.RLock()
+	prevs := make([]*Snapshot, len(insts))
+	for n, i := range insts {
+		prevs[n] = f.snaps[i.ID]
+	}
+	f.mu.RUnlock()
+
 	var wg sync.WaitGroup
 	results := make([]*Snapshot, len(insts))
 	for n, i := range insts {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			results[n] = f.poll(ctx, i)
+			results[n] = f.poll(ctx, i, prevs[n], readConfig)
 		}()
 	}
 	wg.Wait()
@@ -237,8 +266,16 @@ func (f *Fleet) pollAll(ctx context.Context) {
 	}
 }
 
-func (f *Fleet) poll(ctx context.Context, i store.Instance) *Snapshot {
+func (f *Fleet) poll(ctx context.Context, i store.Instance, prev *Snapshot, readConfig bool) *Snapshot {
 	s := &Snapshot{Instance: i, Polled: time.Now(), NoTLS: f.mtls == nil}
+	if prev != nil {
+		s.ConfigTried, s.ConfigRead, s.ConfigErr = prev.ConfigTried, prev.ConfigRead, prev.ConfigErr
+	}
+	// A read that failed is tried again on the next poll rather than after a
+	// whole interval: it is usually an instance that was restarting.
+	if f.mtls != nil && (readConfig || s.ConfigErr != "" || time.Since(s.ConfigTried) >= f.configInterval) {
+		f.readConfig(ctx, i, s)
+	}
 
 	cli := zdap.NewClient(f.api, f.user, i.APIAddr)
 	if st, err := cli.Status(); err != nil {
@@ -259,6 +296,31 @@ func (f *Fleet) poll(ctx context.Context, i store.Instance) *Snapshot {
 		}
 	}
 	return s
+}
+
+// readConfig reads the instance's resource configuration into the store.
+func (f *Fleet) readConfig(ctx context.Context, i store.Instance, s *Snapshot) {
+	s.ConfigTried = time.Now()
+	var body struct {
+		Sets []fileset.Set `json:"sets"`
+	}
+	if err := f.get(ctx, i, "/replication/config", &body); err != nil {
+		if errors.Is(err, errGone) {
+			err = errors.New("this zdapd does not serve its configuration yet (GET /replication/config)")
+		}
+		s.ConfigErr = err.Error()
+		return
+	}
+	n, err := f.store.RecordConfig(ctx, i.ID, body.Sets, sharing.BaseKey, s.ConfigTried)
+	if err != nil {
+		slog.Error("could not store configuration", "instance", i.Name, "err", err)
+		s.ConfigErr = "could not store: " + err.Error()
+		return
+	}
+	if n > 0 {
+		slog.Info("configuration changed", "instance", i.Name, "changes", n)
+	}
+	s.ConfigRead, s.ConfigErr = s.ConfigTried, ""
 }
 
 // archive copies the instance's finished jobs, with their logs, into the

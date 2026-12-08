@@ -1,0 +1,22 @@
+{{define "title"}}{{.Version.Path}} on {{.Instance.Name}}{{end}}
+
+{{define "content"}}
+<div class="head">
+  <div>
+    <p class="sub"><a href="/resources">resources</a> / {{if .Version.Resource}}<a href="/resources/{{path .Version.Resource}}">{{.Version.Resource}}</a>{{else}}{{.Version.Path}}{{end}}</p>
+    <h1>{{.Version.Path}} on {{.Instance.Name}}</h1>
+    <p class="sub">version <span class="mono">{{key .Version.Hash}}</span> · first seen {{ts .Version.FirstSeen}} ·
+      {{with .Version.Removed}}<span class="warn">removed {{ts .}}</span>{{else}}last seen {{ago .Version.LastSeen}}{{end}} · base <span class="mono">{{key .Version.BaseKey}}</span></p>
+  </div>
+</div>
+{{with .Version.Error}}<p class="error">{{.}}</p>{{end}}
+
+<h2>Changes</h2>
+{{if .Previous}}
+<p class="sub">Since <a class="mono" href="/config/{{.Previous.ID}}">{{key .Previous.Hash}}</a>, seen {{ts .Previous.FirstSeen}} to {{ts .Previous.LastSeen}}{{if eq .Previous.BaseKey .Version.BaseKey}}, same base{{else}}, <span class="warn">a different base</span>{{end}}:</p>
+{{template "diffs" .Diffs}}
+{{else}}<p class="sub">The first version the controller saw.</p>{{end}}
+
+<h2>Files</h2>
+{{template "files" .Version.Set}}
+{{end}}

@@ -114,6 +114,25 @@ var migrations = []string{
 		error_line = COALESCE((SELECT text FROM job_log l
 			WHERE l.instance_id = jobs.instance_id AND l.job_id = jobs.job_id
 			AND l.stream = 'stderr' AND l.text LIKE '%error%' ORDER BY seq DESC LIMIT 1), '')`,
+	// 4: the resource file sets read from each instance. A set gets a new
+	// version whenever its content changes, so what changed on a node, and
+	// when, can be told afterwards. A set that disappears gets removed on its
+	// last version.
+	`CREATE TABLE config_versions (
+		id          INTEGER PRIMARY KEY,
+		instance_id INTEGER NOT NULL REFERENCES instances(id) ON DELETE CASCADE,
+		path        TEXT    NOT NULL,
+		resource    TEXT    NOT NULL DEFAULT '',
+		hash        TEXT    NOT NULL,
+		base_key    TEXT    NOT NULL DEFAULT '',
+		files       TEXT    NOT NULL,
+		error       TEXT    NOT NULL DEFAULT '',
+		first_seen  TEXT    NOT NULL,
+		last_seen   TEXT    NOT NULL,
+		removed     TEXT
+	);
+	CREATE INDEX config_versions_by_path ON config_versions (instance_id, path, id);
+	CREATE INDEX config_versions_by_resource ON config_versions (resource, id)`,
 }
 
 // Open opens (creating if needed) the database at path and brings its schema

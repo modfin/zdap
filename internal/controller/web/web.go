@@ -43,8 +43,8 @@ type Server struct {
 // New parses the templates.
 func New(st *store.Store, fl *fleet.Fleet) (*Server, error) {
 	s := &Server{store: st, fleet: fl, pages: map[string]*template.Template{}}
-	for _, p := range []string{"overview", "instance", "job"} {
-		t, err := template.New(p).Funcs(funcs).ParseFS(assets, "templates/layout.html", "templates/"+p+".html")
+	for _, p := range []string{"overview", "instance", "job", "resources", "resource", "version"} {
+		t, err := template.New(p).Funcs(funcs).ParseFS(assets, "templates/layout.html", "templates/parts.html", "templates/"+p+".html")
 		if err != nil {
 			return nil, fmt.Errorf("template %s: %w", p, err)
 		}
@@ -67,6 +67,10 @@ func (s *Server) Handler() http.Handler {
 	e.GET("/instances/:id", s.instance)
 	e.GET("/partials/instances/:id", s.instancePartial)
 	e.POST("/instances/:id/delete", s.deleteInstance)
+	e.GET("/resources", s.resources)
+	e.GET("/resources/:name", s.resource)
+	e.GET("/config/:id", s.configVersion)
+	e.POST("/config/refresh", s.refreshConfig)
 	e.GET("/instances/:id/jobs/:job", s.job)
 	e.GET("/partials/instances/:id/jobs/:job", s.jobPartial)
 	e.GET("/partials/instances/:id/jobs/:job/log", s.jobLog)
@@ -388,6 +392,16 @@ var funcs = template.FuncMap{
 	},
 	"clock": func(t time.Time) string { return t.Local().Format("15:04:05") },
 	"inc":   func(n int) int { return n + 1 },
+	"key": func(k string) string {
+		if len(k) > 8 {
+			return k[:8]
+		}
+		return k
+	},
+	"text":  func(b []byte) string { return string(b) },
+	"i64":   func(n int) int64 { return int64(n) },
+	"octal": func(m uint32) string { return fmt.Sprintf("%04o", m) },
+	"path":  url.PathEscape,
 	// current is the stage a job is in, or the last it reached.
 	"current": func(st []jobs.Stage) string {
 		if len(st) == 0 {

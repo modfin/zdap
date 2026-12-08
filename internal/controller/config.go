@@ -25,6 +25,11 @@ type Config struct {
 	// PollInterval is how often each instance is asked for its status.
 	PollInterval time.Duration `env:"CONTROLLER_POLL_INTERVAL" envDefault:"10s"`
 
+	// ConfigInterval is how often each instance's resource configuration is
+	// read. It changes far less often than status, and each read is every
+	// resource's files.
+	ConfigInterval time.Duration `env:"CONTROLLER_CONFIG_INTERVAL" envDefault:"1m"`
+
 	// User is sent as the auth header to zdapd's developer API, which only
 	// uses it to tell owners apart.
 	User string `env:"CONTROLLER_USER" envDefault:"zdap-controller"`
@@ -45,6 +50,9 @@ func LoadConfig() (Config, error) {
 	}
 	if c.PollInterval < time.Second {
 		return c, fmt.Errorf("CONTROLLER_POLL_INTERVAL must be at least 1s, got %s", c.PollInterval)
+	}
+	if c.ConfigInterval < c.PollInterval {
+		return c, fmt.Errorf("CONTROLLER_CONFIG_INTERVAL (%s) must be at least CONTROLLER_POLL_INTERVAL (%s)", c.ConfigInterval, c.PollInterval)
 	}
 	return c, nil
 }

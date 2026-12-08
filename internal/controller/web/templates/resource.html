@@ -1,0 +1,55 @@
+{{define "title"}}{{.Resource}}{{end}}
+
+{{define "content"}}
+<div class="head">
+  <div>
+    <p class="sub"><a href="/resources">resources</a></p>
+    <h1>{{.Resource}}</h1>
+    <p class="sub">{{len .Variants}} variant{{if ne (len .Variants) 1}}s{{end}}{{with .Missing}} · not on {{range $i, $m := .}}{{if $i}}, {{end}}{{$m.Name}}{{end}}{{end}}</p>
+  </div>
+</div>
+
+<div class="scroll">
+<table class="grid">
+  <thead><tr><th>Instance</th><th>Variant</th><th>Builds</th><th>Sends to</th><th>Files</th><th>Since</th></tr></thead>
+  <tbody>
+  {{range .Variants}}{{range .Members}}
+  <tr>
+    <td><a href="/instances/{{.Instance.ID}}">{{.Instance.Name}}</a></td>
+    <td><span class="var v{{.Letter}}">{{.Letter}}{{if .Other}}*{{end}}</span>{{with .Version.Error}}<div class="sub bad">{{.}}</div>{{end}}</td>
+    <td>{{if .Cron}}<span class="mono">{{.Cron}}</span>{{else}}<span class="sub">no cron</span>{{end}}</td>
+    <td>{{range .ReplicateTo}}<div class="mono">{{.}}</div>{{else}}<span class="sub">–</span>{{end}}</td>
+    <td><a class="mono" href="/config/{{.Version.ID}}">{{key .Version.Hash}}</a></td>
+    <td>{{ts .Version.FirstSeen}}</td>
+  </tr>
+  {{end}}{{end}}
+  </tbody>
+</table>
+</div>
+
+{{range .Variants}}
+<h2><span class="var v{{.Letter}}">{{.Letter}}</span> {{if eq .Letter "?"}}Incomplete configuration{{else}}Variant {{.Letter}}{{end}}
+  <span class="sub">{{range $i, $m := .Members}}{{if $i}}, {{end}}{{$m.Instance.Name}}{{end}} · base {{key .BaseKey}}</span></h2>
+{{if .Diffs}}<p class="sub">How it differs from variant A:</p>{{template "diffs" .Diffs}}{{end}}
+{{range .Members}}{{if .Other}}<p class="sub">{{.Instance.Name}} builds the same base, with other settings:</p>{{template "diffs" .Diffs}}{{end}}{{end}}
+{{template "files" .Rep.Set}}
+{{end}}
+
+<h2>Changes</h2>
+<div class="scroll">
+<table class="grid">
+  <thead><tr><th>Seen</th><th>Instance</th><th>Version</th><th>Variant</th><th>Until</th></tr></thead>
+  <tbody>
+  {{range .History}}
+  <tr>
+    <td>{{ts .Version.FirstSeen}}</td>
+    <td>{{.Instance.Name}}</td>
+    <td><a class="mono" href="/config/{{.Version.ID}}">{{key .Version.Hash}}</a></td>
+    <td>{{if .Letter}}<span class="var v{{.Letter}}">{{.Letter}}</span>{{else}}<span class="sub mono" title="a base no instance builds now">{{key .Version.BaseKey}}</span>{{end}}</td>
+    <td>{{with .Version.Removed}}<span class="warn">removed {{ts .}}</span>{{else}}<span class="sub">seen {{ago .Version.LastSeen}}</span>{{end}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{end}}

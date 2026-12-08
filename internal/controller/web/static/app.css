@@ -104,3 +104,26 @@ td.out { max-width: 420px; }
 .warning .errline { color: var(--warn); font-weight: 600; margin-bottom: 4px; white-space: pre-wrap; word-break: break-all; }
 .loglines tr.warnhit td { background: color-mix(in srgb, var(--warn) 18%, transparent); }
 .loglines tr.warnhit td.text { color: var(--warn); font-weight: 600; }
+
+.bar nav a + a { margin-left: 14px; }
+.matrix th.c, .matrix td.c { text-align: center; }
+.matrix tr.split td:first-child { box-shadow: inset 3px 0 var(--warn); }
+.var { display: inline-block; min-width: 22px; padding: 1px 6px; border-radius: 4px; font-weight: 700; font-family: var(--mono);
+       text-align: center; border: 1px solid var(--line); }
+.var.vA { color: var(--ok); border-color: var(--ok); }
+.var.vB { color: var(--warn); border-color: var(--warn); }
+.var.vC, .var.vD, .var.vE { color: var(--accent); border-color: var(--accent); }
+.var.v\? { color: var(--bad); border-color: var(--bad); }
+.diff { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin: 8px 0; overflow: hidden; }
+.diffhead { padding: 6px 10px; border-bottom: 1px solid var(--line); display: flex; gap: 10px; align-items: baseline; }
+.difflines { border-collapse: collapse; width: 100%; font-family: var(--mono); font-size: 12px; }
+.difflines td { padding: 0 8px; vertical-align: top; }
+.difflines td.n { color: var(--muted); text-align: right; width: 1%; white-space: nowrap; }
+.difflines td.text { white-space: pre-wrap; word-break: break-all; }
+.difflines tr.op43 td.text { background: color-mix(in srgb, var(--ok) 16%, transparent); }
+.difflines tr.op45 td.text { background: color-mix(in srgb, var(--bad) 16%, transparent); }
+.difflines tr.skip td { color: var(--muted); text-align: center; padding: 3px; background: var(--bg); }
+details.file { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin: 6px 0; }
+details.file summary { padding: 6px 10px; cursor: pointer; }
+.filebody { margin: 0; padding: 10px; border-top: 1px solid var(--line); font-family: var(--mono); font-size: 12px;
+            white-space: pre-wrap; word-break: break-all; max-height: 60vh; overflow: auto; }

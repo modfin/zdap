@@ -1,0 +1,23 @@
+{{/* Blocks shared by several pages. */}}
+
+{{define "diffs"}}
+{{range .}}
+<div class="diff">
+  <div class="diffhead"><b>{{.Role}}</b>
+    <span class="mono">{{if and .PathA .PathB (ne .PathA .PathB)}}{{.PathA}} → {{.PathB}}{{else if .PathA}}{{.PathA}}{{else}}{{.PathB}}{{end}}</span>
+    {{with .Note}}<span class="sub">{{.}}</span>{{end}}</div>
+  {{if .Lines}}<table class="difflines">
+  {{range .Lines}}{{if eq .Op 64}}<tr class="skip"><td colspan="3">… {{.A}} unchanged lines …</td></tr>{{else}}<tr class="op{{.Op}}"><td class="n">{{if .A}}{{.A}}{{end}}</td><td class="n">{{if .B}}{{.B}}{{end}}</td><td class="text">{{printf "%c" .Op}} {{.Text}}</td></tr>{{end}}
+  {{end}}</table>{{end}}
+</div>
+{{end}}
+{{end}}
+
+{{define "files"}}
+{{range .Files}}
+<details class="file">
+  <summary><span class="mono">{{.Path}}</span> {{if .Error}}<span class="bad">{{.Error}}</span>{{else}}<span class="sub">{{octal .Mode}} · {{bytes (u (len .Content | i64))}} · {{key .SHA256}}</span>{{end}}</summary>
+  {{if not .Error}}<pre class="filebody">{{text .Content}}</pre>{{end}}
+</details>
+{{end}}
+{{end}}
