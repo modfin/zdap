@@ -3,6 +3,7 @@ package replication
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os/exec"
 	"slices"
 	"strings"
@@ -29,7 +30,7 @@ func Test_Recv_refusesUnauthorizedDatasets(t *testing.T) {
 		"empty":                  "",
 		"plausible but bogus ts": "zdap-postgres-app-base-tomorrow",
 	} {
-		err := r.Recv(context.Background(), dataset, strings.NewReader(""))
+		err := r.Recv(context.Background(), dataset, "peer", strings.NewReader(""), nil)
 		var rejected *Rejected
 		if !errors.As(err, &rejected) {
 			t.Errorf("%s: expected a *Rejected before zfs ran, got %v", name, err)
@@ -57,7 +58,7 @@ func Test_ResumeToken_refusesUnauthorizedDatasets(t *testing.T) {
 func Test_Recv_authorizedNameReachesZfs(t *testing.T) {
 	r := NewReceiver("zdap/databases", func(string) bool { return true }, nil)
 
-	err := r.Recv(context.Background(), "zdap-postgres-app-base-2026-11-22T10.54.02", strings.NewReader(""))
+	err := r.Recv(context.Background(), "zdap-postgres-app-base-2026-11-22T10.54.02", "peer", strings.NewReader(""), nil)
 	if err == nil {
 		t.Fatal("receive without a pool succeeded")
 	}
@@ -125,7 +126,7 @@ func receive(t *testing.T, f *fakeZfs) ([]string, error) {
 	var got []string
 	r := NewReceiver("zdap/databases", func(string) bool { return true },
 		func(resource string) { got = append(got, resource) })
-	err := r.Recv(context.Background(), testBase, strings.NewReader("stream"))
+	err := r.Recv(context.Background(), testBase, "peer", strings.NewReader("stream"), nil)
 	return got, err
 }
 
@@ -198,7 +199,47 @@ func Test_Recv_doesNotReportAFailedReceive(t *testing.T) {
 func Test_Recv_withoutACallback(t *testing.T) {
 	(&fakeZfs{token: "-"}).install(t)
 	r := NewReceiver("zdap/databases", func(string) bool { return true }, nil)
-	if err := r.Recv(context.Background(), testBase, strings.NewReader("stream")); err != nil {
+	if err := r.Recv(context.Background(), testBase, "peer", strings.NewReader("stream"), nil); err != nil {
 		t.Fatal(err)
+	}
+}
+
+type watched struct {
+	reports []Progress
+	notes   []string
+}
+
+func (w *watched) Report(p Progress) { w.reports = append(w.reports, p) }
+func (w *watched) Note(format string, args ...any) {
+	w.notes = append(w.notes, fmt.Sprintf(format, args...))
+}
+
+// A receive is a job on the receiving node, so it reports what has arrived and
+// from whom.
+func Test_Recv_reportsBytesReceived(t *testing.T) {
+	(&fakeZfs{token: "-"}).install(t)
+	r := NewReceiver("zdap/databases", func(string) bool { return true }, nil)
+	w := &watched{}
+	if err := r.Recv(context.Background(), testBase, "zdapd-1 (10.0.0.1)", strings.NewReader("stream"), w); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.reports) == 0 {
+		t.Fatal("no progress reported")
+	}
+	last := w.reports[len(w.reports)-1]
+	if last.Peer != "zdapd-1 (10.0.0.1)" || last.Dataset != testBase || last.Sent != int64(len("stream")) || last.Total != 0 {
+		t.Errorf("last report %+v, want 6 bytes from zdapd-1 with no total", last)
+	}
+}
+
+func Test_Recv_notesABaseAlreadyHere(t *testing.T) {
+	(&fakeZfs{exists: true, token: "-"}).install(t)
+	r := NewReceiver("zdap/databases", func(string) bool { return true }, nil)
+	w := &watched{}
+	if err := r.Recv(context.Background(), testBase, "peer", strings.NewReader("stream"), w); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.notes) != 1 || !strings.Contains(w.notes[0], "already here") {
+		t.Errorf("notes %q, want one saying the base is already here", w.notes)
 	}
 }

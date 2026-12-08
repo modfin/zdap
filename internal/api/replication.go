@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"sort"
 	"strconv"
@@ -42,8 +43,18 @@ func StartReplication(ctx context.Context, cfg *config.Config, app *core.Core, z
 	client := replication.NewClient(m, cfg.ReplicationPort, app.ReplicationPeers)
 	reg := app.Jobs()
 
+	// Each push is a job here too, so that a node taking in a base does not
+	// look idle. Run, not Start: the receive lives as long as the request.
 	e.POST("/replication/bases/:dataset", func(c *echo.Context) error {
-		err := recv.Recv(c.Request().Context(), c.Param("dataset"), c.Request().Body)
+		dataset, from := c.Param("dataset"), sender(c.Request())
+		resource, _ := replication.ParseBaseName(dataset)
+		err := reg.Run(c.Request().Context(), jobs.Receive, resource, jobs.ByPeer, func(ctx context.Context) error {
+			t := jobs.FromContext(ctx)
+			t.SetDataset(dataset)
+			t.Stage("receive")
+			t.Note("receiving %s from %s", dataset, from)
+			return recv.Recv(ctx, dataset, from, c.Request().Body, t)
+		})
 		return replicationError(c, err, nil)
 	})
 
@@ -208,6 +219,21 @@ func StartReplication(ctx context.Context, cfg *config.Config, app *core.Core, z
 
 func servesResource(app *core.Core) func(string) bool {
 	return func(resource string) bool { return app.HasResource(resource) }
+}
+
+// sender names the node pushing a base: the name in its certificate, which the
+// fleet CA vouches for, and the address it connected from.
+func sender(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	if r.TLS != nil && len(r.TLS.PeerCertificates) > 0 {
+		if cn := r.TLS.PeerCertificates[0].Subject.CommonName; cn != "" {
+			return cn + " (" + host + ")"
+		}
+	}
+	return host
 }
 
 func replicationError(c *echo.Context, err error, ok any) error {

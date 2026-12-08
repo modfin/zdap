@@ -62,7 +62,7 @@
   {{$i := .Instance}}
   {{range .History}}
   <tr>
-    <td><a href="/instances/{{$i.ID}}/jobs/{{.ID}}">{{if .Resource}}{{.Resource}}{{else}}<code>{{short .ID}}</code>{{end}}</a><div class="sub">{{.Kind}}</div></td>
+    <td><a href="/instances/{{$i.ID}}/jobs/{{.ID}}">{{if .Resource}}{{.Resource}}{{else}}<code>{{short .ID}}</code>{{end}}</a><div class="sub">{{.Kind}}{{if eq .Kind "receive"}}{{range $peer, $_ := .Progress}} from {{$peer}}{{end}}{{end}}</div></td>
     <td>{{.Trigger}}</td>
     <td><span class="state {{.State}}">{{.State}}</span>{{if and (eq .State "done") .ErrorLine}} <span class="state witherrors" title="Exited 0, but wrote errors to stderr">with errors</span>{{end}}</td>
     <td>{{current .Stages}}{{range $peer, $p := .Progress}}{{$pc := progress $p}}{{if ge $pc 0}}<div class="meter" title="{{$peer}}"><i style="width:{{$pc}}%"></i></div>{{end}}{{end}}</td>

@@ -44,14 +44,14 @@
 </div>
 {{end}}
 
-{{if .Progress}}
-<h2>Sends</h2>
+{{if .Progress}}{{$recv := eq .Kind "receive"}}
+<h2>{{if $recv}}Received from{{else}}Sends{{end}}</h2>
 <div class="scroll"><table class="grid">
-  <thead><tr><th>Peer</th><th>Progress</th><th>Sent</th><th>Rate</th></tr></thead>
+  <thead><tr><th>{{if $recv}}From{{else}}Peer{{end}}</th><th>Progress</th><th>{{if $recv}}Received{{else}}Sent{{end}}</th><th>Rate</th></tr></thead>
   <tbody>
   {{range $peer, $p := .Progress}}{{$pc := progress $p}}
   <tr><td>{{$peer}}</td>
-    <td>{{if ge $pc 0}}<div class="meter"><i style="width:{{$pc}}%"></i></div><span class="sub">{{$pc}}%</span>{{else}}<span class="sub">no estimate</span>{{end}}</td>
+    <td>{{if ge $pc 0}}<div class="meter"><i style="width:{{$pc}}%"></i></div><span class="sub">{{$pc}}%</span>{{else if $recv}}<span class="sub">the sender has the estimate</span>{{else}}<span class="sub">no estimate</span>{{end}}</td>
     <td>{{bytes (u $p.Sent)}}{{if gt $p.Total 0}} of {{bytes (u $p.Total)}}{{end}}</td>
     <td>{{bytes (u $p.Rate)}}/s</td></tr>
   {{end}}

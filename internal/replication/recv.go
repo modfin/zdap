@@ -8,6 +8,7 @@ import (
 	"io"
 	"os/exec"
 	"strings"
+	"time"
 )
 
 // Rejected means a request was refused before any zfs command ran, because the
@@ -29,6 +30,20 @@ type Receiver struct {
 	// else to notice. May be nil.
 	received func(resource string)
 }
+
+// Watcher is told how a receive goes; jobs.Tracker is one.
+type Watcher interface {
+	// Report is called about once a second with the bytes received so far.
+	// Total stays 0: the sender's estimate does not travel with the stream.
+	Report(Progress)
+	// Note adds a line to the receive's log.
+	Note(format string, args ...any)
+}
+
+type nopWatcher struct{}
+
+func (nopWatcher) Report(Progress)     {}
+func (nopWatcher) Note(string, ...any) {}
 
 func NewReceiver(pool string, serves func(resource string) bool, received func(resource string)) *Receiver {
 	return &Receiver{pool: pool, serves: serves, received: received}
@@ -75,7 +90,12 @@ func (r *Receiver) authorize(dataset string) error {
 // A base that is in place when Recv returns nil is reported to received, the
 // one that was already here included, since the failure that made the sender
 // retry may have come before it was reported.
-func (r *Receiver) Recv(ctx context.Context, dataset string, body io.Reader) error {
+//
+// from names the sender, for w; w may be nil.
+func (r *Receiver) Recv(ctx context.Context, dataset, from string, body io.Reader, w Watcher) error {
+	if w == nil {
+		w = nopWatcher{}
+	}
 	if err := r.authorize(dataset); err != nil {
 		return err
 	}
@@ -86,16 +106,31 @@ func (r *Receiver) Recv(ctx context.Context, dataset string, body io.Reader) err
 		return err
 	}
 	if complete {
+		w.Note("%s is already here, complete: discarding the stream", dataset)
 		// Drain so the sender sees the stream consumed rather than a reset.
 		_, _ = io.Copy(io.Discard, body)
 		r.done(dataset)
 		return nil
 	}
 
+	// Counter below the buffer: see countingReader.
+	counted := &countingReader{r: body}
+	started := time.Now()
+	emit := func() {
+		n := counted.n.Load()
+		var rate int64
+		if s := time.Since(started).Seconds(); s > 0 {
+			rate = int64(float64(n) / s)
+		}
+		w.Report(Progress{Peer: from, Dataset: dataset, Sent: n, Rate: rate, Updated: time.Now()})
+	}
+	defer emit() // one final reading after the stream ends
+	defer reportEvery(time.Second, emit)()
+
 	cmd := zfsCommand(ctx, "recv", "-s", target)
 	// exec copies a non-*os.File stdin with its own 32 KB io.Copy; buffering
 	// here gives that the WriteTo path instead. See streamBuffer.
-	cmd.Stdin = bufio.NewReaderSize(body, streamBuffer)
+	cmd.Stdin = bufio.NewReaderSize(counted, streamBuffer)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {

@@ -1,7 +1,11 @@
 package api
 
 import (
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"errors"
+	"net/http"
 	"testing"
 )
 
@@ -71,4 +75,15 @@ func Test_pickBase(t *testing.T) {
 			t.Errorf("err = %v, want errNoBase", err)
 		}
 	})
+}
+
+func Test_sender_namesTheCertificateAndAddress(t *testing.T) {
+	r := &http.Request{RemoteAddr: "10.0.0.2:51234"}
+	if got := sender(r); got != "10.0.0.2" {
+		t.Errorf("without TLS: %q", got)
+	}
+	r.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{{Subject: pkix.Name{CommonName: "zdapd-2"}}}}
+	if got := sender(r); got != "zdapd-2 (10.0.0.2)" {
+		t.Errorf("with a certificate: %q", got)
+	}
 }

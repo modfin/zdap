@@ -44,7 +44,7 @@
     {{else}}<span class="dot down"></span>down<div class="sub" title="{{.StatusErr}}">seen {{ago .Seen}}</div>{{end}}
     {{if .NoTLS}}<div class="sub">no mTLS</div>{{else if .JobsErr}}<div class="sub warn" title="{{.JobsErr}}">jobs unreadable</div>{{end}}
   </td>
-  <td class="running">{{$i := .Instance}}{{range .Running}}<div class="job"><a href="/instances/{{$i.ID}}/jobs/{{.ID}}">{{if .Resource}}{{.Resource}}{{else}}{{.Kind}}{{end}}</a> <span class="state running">{{current .Stages}}</span> <span class="sub">{{dur .Started .Finished}}</span>{{if .Script}}<div class="sub mono" title="{{.LastLine}}">{{.Script}}{{with .LastLine}}: {{.}}{{end}}</div>{{end}}</div>{{else}}<span class="sub">idle</span>{{end}}</td>
+  <td class="running">{{$i := .Instance}}{{range .Running}}<div class="job"><a href="/instances/{{$i.ID}}/jobs/{{.ID}}">{{if .Resource}}{{.Resource}}{{else}}{{.Kind}}{{end}}</a> <span class="state running">{{current .Stages}}</span> <span class="sub">{{dur .Started .Finished}}</span>{{if .Script}}<div class="sub mono" title="{{.LastLine}}">{{.Script}}{{with .LastLine}}: {{.}}{{end}}</div>{{end}}{{template "transfers" .}}</div>{{else}}<span class="sub">idle</span>{{end}}</td>
   {{with .Status}}
   <td class="num">{{printf "%.2f" .Load1}}</td>
   <td><div class="meter"><i style="width:{{pct .UsedDisk .TotalDisk}}%"></i></div><div class="sub">{{bytes .FreeDisk}} of {{bytes .TotalDisk}}</div></td>

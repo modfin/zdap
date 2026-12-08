@@ -21,6 +21,9 @@ import (
 const (
 	Build     = "build"
 	Replicate = "replicate"
+	// Receive is a base pushed here by another node. It takes no build lock,
+	// so it is disk load that a scheduler does not otherwise see.
+	Receive = "receive"
 )
 
 // Who started a job.
@@ -28,6 +31,8 @@ const (
 	ByCron = "cron"
 	ByAPI  = "api"
 	ByCLI  = "cli"
+	// ByPeer is a receive: another node started it by pushing.
+	ByPeer = "peer"
 )
 
 // States of a job.

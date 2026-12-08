@@ -136,3 +136,28 @@ func Test_instance_flagsDoneJobsWithErrors(t *testing.T) {
 	}
 	wantIn(t, out, `<span class="warn mono" title="pg_restore: warning: errors ignored on restore: 2">`)
 }
+
+func receiving() fleet.Job {
+	j := running()
+	j.ID, j.Kind, j.Trigger, j.Script, j.LastLine = "r1", jobs.Receive, jobs.ByPeer, "", ""
+	j.Stages = []jobs.Stage{{Name: "receive", Started: time.Now()}}
+	j.Progress = map[string]replication.Progress{"zdapd-2 (10.0.0.2)": {Peer: "zdapd-2 (10.0.0.2)", Sent: 3 << 30, Rate: 200 << 20}}
+	return j
+}
+
+// An instance taking in a base is busy: the overview says with what, and how
+// far it has got.
+func Test_overview_showsTransfers(t *testing.T) {
+	sn := snapshot()
+	sn.Jobs = []fleet.Job{receiving(), running()}
+	out := render(t, "overview", "rows", overviewData{Snaps: []*fleet.Snapshot{sn}})
+	wantIn(t, out, "/instances/7/jobs/r1", ">receive<", "← zdapd-2 (10.0.0.2) · 3.0 GiB received · 200.0 MiB/s", "→ 10.0.0.2 · 50 B of 100 B")
+}
+
+func Test_job_receive(t *testing.T) {
+	v := jobView{Instance: snapshot().Instance, Job: receiving(), Live: true}
+	out := render(t, "job", "info", v)
+	wantIn(t, out, "<h2>Received from</h2>", "<th>Received</th>", "zdapd-2 (10.0.0.2)", "the sender has the estimate")
+	out = render(t, "instance", "live", instanceView{Snapshot: snapshot(), History: []fleet.Job{receiving()}})
+	wantIn(t, out, "receive from zdapd-2 (10.0.0.2)")
+}

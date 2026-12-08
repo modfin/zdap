@@ -23,3 +23,7 @@
 </details>
 {{end}}
 {{end}}
+
+{{/* transfers is a running job's bases in flight: what a send has sent to each
+peer, or what a receive has taken in. */}}
+{{define "transfers"}}{{$recv := eq .Kind "receive"}}{{range $peer, $p := .Progress}}<div class="sub mono">{{if $recv}}← {{$peer}} · {{bytes (u $p.Sent)}} received{{else}}→ {{$peer}} · {{bytes (u $p.Sent)}}{{if gt $p.Total 0}} of {{bytes (u $p.Total)}}{{end}}{{end}} · {{bytes (u $p.Rate)}}/s</div>{{end}}{{end}}
