@@ -16,6 +16,7 @@ import (
 	"github.com/modfin/zdap/internal/api"
 	"github.com/modfin/zdap/internal/config"
 	"github.com/modfin/zdap/internal/core"
+	"github.com/modfin/zdap/internal/jobs"
 	"github.com/modfin/zdap/internal/replication"
 	"github.com/modfin/zdap/internal/utils"
 	"github.com/modfin/zdap/internal/zfs"
@@ -57,7 +58,8 @@ func main() {
 			cl := replication.NewClient(tlsMaterial, cfg.ReplicationPort, app.ReplicationPeers)
 			pool := z.Pool()
 			app.SetReplicator(func(ctx context.Context, dataset string, targets []string) error {
-				return replication.PushAll(ctx, cl, pool, dataset, targets, nil)
+				// A send that is part of a build reports its progress on that job.
+				return replication.PushAll(ctx, cl, pool, dataset, targets, jobs.FromContext(ctx).Report)
 			})
 		}
 		// Wiring it here rather than in `serve` means a base built from the CLI

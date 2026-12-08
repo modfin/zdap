@@ -1,6 +1,7 @@
 package bases
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -121,7 +122,7 @@ func Test_restoreMounts_invalidDoesNotCreateLaterDirs(t *testing.T) {
 // using it must not run in parallel, since runScript is package state.
 func stubRunScript(fn func(string, ...string) (string, error)) func() {
 	prev := runScript
-	runScript = fn
+	runScript = func(_ context.Context, script string, args ...string) (string, error) { return fn(script, args...) }
 	return func() { runScript = prev }
 }
 
@@ -135,7 +136,7 @@ func Test_retrieve_runsTheResourceScript(t *testing.T) {
 		return "/zdap/raw/dump\n", nil
 	})()
 
-	file, err := retrieve("/zdap/config", internal.Resource{Retrieval: "./scripts/app.retrieval.sh"})
+	file, err := retrieve(context.Background(), "/zdap/config", internal.Resource{Retrieval: "./scripts/app.retrieval.sh"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +161,7 @@ func Test_retrieve_runsWhileABaseIsBeingBuilt(t *testing.T) {
 
 	done := make(chan string, 1)
 	go func() {
-		file, err := retrieve("/zdap/config", internal.Resource{Retrieval: "./r.sh"})
+		file, err := retrieve(context.Background(), "/zdap/config", internal.Resource{Retrieval: "./r.sh"})
 		if err != nil {
 			t.Error(err)
 		}
@@ -202,7 +203,7 @@ func Test_retrieve_serializedAgainstOtherRetrievals(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, err := retrieve("/zdap/config", internal.Resource{Retrieval: "./r.sh"}); err != nil {
+			if _, err := retrieve(context.Background(), "/zdap/config", internal.Resource{Retrieval: "./r.sh"}); err != nil {
 				t.Error(err)
 			}
 		}()
@@ -229,7 +230,7 @@ func Test_CreateBaseAndSnap_failedRetrievalReleasesItsSlot(t *testing.T) {
 	go func() {
 		defer close(done)
 		for i := 0; i < prefetchDepth+3; i++ {
-			if _, err := CreateBaseAndSnap(t.TempDir(), r, nil, nil, nil); err == nil {
+			if _, err := CreateBaseAndSnap(context.Background(), t.TempDir(), r, nil, nil, nil); err == nil {
 				t.Error("job succeeded, want the retrieval failure")
 			}
 		}
@@ -257,7 +258,7 @@ func Test_CreateBaseAndSnap_prefetchIsBounded(t *testing.T) {
 
 	failed := make(chan error, 1)
 	go func() {
-		_, err := CreateBaseAndSnap(t.TempDir(), internal.Resource{Name: "test", Retrieval: "./r.sh"}, nil, nil, nil)
+		_, err := CreateBaseAndSnap(context.Background(), t.TempDir(), internal.Resource{Name: "test", Retrieval: "./r.sh"}, nil, nil, nil)
 		failed <- err
 	}()
 
@@ -303,7 +304,7 @@ func Test_CreateBaseAndSnap_retrievesWithoutWaitingForTheGlobalLock(t *testing.T
 
 	failed := make(chan error, 1)
 	go func() {
-		_, err := CreateBaseAndSnap(t.TempDir(), internal.Resource{Name: "test", Retrieval: "./r.sh"}, nil, nil, nil)
+		_, err := CreateBaseAndSnap(context.Background(), t.TempDir(), internal.Resource{Name: "test", Retrieval: "./r.sh"}, nil, nil, nil)
 		failed <- err
 	}()
 

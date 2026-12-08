@@ -20,6 +20,7 @@ import (
 	"github.com/modfin/zdap/internal/bases"
 	"github.com/modfin/zdap/internal/clonepool"
 	"github.com/modfin/zdap/internal/cloning"
+	"github.com/modfin/zdap/internal/jobs"
 	"github.com/modfin/zdap/internal/servermodel"
 	"github.com/modfin/zdap/internal/zfs"
 	"github.com/robfig/cron/v3"
@@ -59,6 +60,10 @@ type Core struct {
 	// replicate_to. Nil when replication is not configured, which is the
 	// standalone case and the default.
 	replicate func(ctx context.Context, dataset string, targets []string) error
+
+	// jobs holds the builds and sends this node runs, whoever started them,
+	// so the mTLS server can list them with their stages and logs.
+	jobs *jobs.Registry
 }
 
 // resourceSet is one loaded generation of the resource files.
@@ -101,6 +106,7 @@ func NewCore(configDir string, networkAddress string, apiPort int, docker *clien
 		networkAddress: networkAddress,
 		apiPort:        apiPort,
 		clonePools:     map[string]*clonepool.ClonePool{},
+		jobs:           jobs.NewRegistry(),
 	}
 
 	list, err := loadResources(configDir)
@@ -176,14 +182,19 @@ func (c *Core) applyLocked() error {
 		r := r
 		id, err := newCron.AddFunc(r.Cron, func() {
 			fmt.Println("[CRON] Starting cron job to create", r.Name, "base resource")
-			dataset, err := bases.CreateBaseAndSnap(c.configDir, r, c.docker, c.z, func() {
-				c.TriggerClonePool(r.Name)
+			// Registered like a build started over the API, so a cron build
+			// shows in the job list with its stages and log too.
+			_ = c.jobs.Run(context.Background(), jobs.Build, r.Name, jobs.ByCron, func(ctx context.Context) error {
+				dataset, err := bases.CreateBaseAndSnap(ctx, c.configDir, r, c.docker, c.z, func() {
+					c.TriggerClonePool(r.Name)
+				})
+				if err != nil {
+					fmt.Println("[CRON] Error: could not run cronjob to create base,", err)
+					return err
+				}
+				c.replicateBase(ctx, r, dataset)
+				return nil
 			})
-			if err != nil {
-				fmt.Println("[CRON] Error: could not run cronjob to create base,", err)
-				return
-			}
-			c.replicateBase(r, dataset)
 		})
 		if err != nil {
 			return fmt.Errorf("could not create cron for '%s', %w", r.Cron, err)
@@ -516,15 +527,22 @@ func (c *Core) SetReplicator(fn func(ctx context.Context, dataset string, target
 // locally, and a peer being unreachable should not turn a successful restore
 // into a failed one. The receiving node reporting a stale base is the signal
 // that matters, which is why base age belongs in the health check.
-func (c *Core) replicateBase(r internal.Resource, dataset string) {
+func (c *Core) replicateBase(ctx context.Context, r internal.Resource, dataset string) {
 	if c.replicate == nil || len(r.ReplicateTo) == 0 || dataset == "" {
 		return
 	}
+	job := jobs.FromContext(ctx)
+	job.Stage("send")
 	fmt.Printf("Replicating %s to %v\n", dataset, r.ReplicateTo)
-	if err := c.replicate(context.Background(), dataset, r.ReplicateTo); err != nil {
+	job.Note("Replicating %s to %v", dataset, r.ReplicateTo)
+	if err := c.replicate(ctx, dataset, r.ReplicateTo); err != nil {
 		fmt.Printf("Error: could not replicate %s: %v\n", dataset, err)
+		job.Note("could not replicate %s: %v", dataset, err)
 	}
 }
+
+// Jobs is the node's job registry.
+func (c *Core) Jobs() *jobs.Registry { return c.jobs }
 
 // getResource copies one resource out of the set in service. The copy is what
 // makes a job independent of later reloads, so hold on to it for the whole of
@@ -599,20 +617,23 @@ func (c *Core) CreateBaseAndSnap(ctx context.Context, resourceName string, useEx
 			return err
 		}
 		fmt.Printf("snapping %s\n", latestBase)
+		job := jobs.FromContext(ctx)
+		job.SetDataset(latestBase)
+		job.Stage("snapshot")
 		if err := c.z.SnapDataset(latestBase, r.Name, t); err != nil {
 			return err
 		}
 		c.TriggerClonePool(resourceName)
-		c.replicateBase(r, latestBase)
+		c.replicateBase(ctx, r, latestBase)
 		return nil
 	}
-	dataset, err := bases.CreateBaseAndSnap(c.configDir, r, c.docker, c.z, func() {
+	dataset, err := bases.CreateBaseAndSnap(ctx, c.configDir, r, c.docker, c.z, func() {
 		c.TriggerClonePool(resourceName)
 	})
 	if err != nil {
 		return err
 	}
-	c.replicateBase(r, dataset)
+	c.replicateBase(ctx, r, dataset)
 	return nil
 }
 

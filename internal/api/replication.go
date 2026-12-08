@@ -2,21 +2,19 @@ package api
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/tls"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/labstack/echo/v5"
 	"github.com/labstack/echo/v5/middleware"
 	"github.com/modfin/zdap/internal/config"
 	"github.com/modfin/zdap/internal/core"
+	"github.com/modfin/zdap/internal/jobs"
 	"github.com/modfin/zdap/internal/replication"
 	"github.com/modfin/zdap/internal/zfs"
 )
@@ -41,7 +39,7 @@ func StartReplication(ctx context.Context, cfg *config.Config, app *core.Core, z
 		app.TriggerClonePool(resource)
 	})
 	client := replication.NewClient(m, cfg.ReplicationPort, app.ReplicationPeers)
-	jobs := newJobs()
+	reg := app.Jobs()
 
 	e.POST("/replication/bases/:dataset", func(c *echo.Context) error {
 		err := recv.Recv(c.Request().Context(), c.Param("dataset"), c.Request().Body)
@@ -61,7 +59,7 @@ func StartReplication(ctx context.Context, cfg *config.Config, app *core.Core, z
 		if !app.HasResource(resource) {
 			return c.JSON(http.StatusNotFound, map[string]string{"error": "no such resource"})
 		}
-		id := jobs.start(func(ctx context.Context, _ func(replication.Progress)) error {
+		id := reg.Start(jobs.Build, resource, jobs.ByAPI, func(ctx context.Context) error {
 			return app.CreateBaseAndSnap(ctx, resource, false)
 		})
 		return c.JSON(http.StatusAccepted, map[string]string{"job": id})
@@ -124,27 +122,54 @@ func StartReplication(ctx context.Context, cfg *config.Config, app *core.Core, z
 			}
 		}
 
-		id := jobs.start(func(ctx context.Context, report func(replication.Progress)) error {
-			return replication.PushAll(ctx, client, z.Pool(), dataset, targets, report)
+		id := reg.Start(jobs.Replicate, resource, jobs.ByAPI, func(ctx context.Context) error {
+			job := jobs.FromContext(ctx)
+			job.SetDataset(dataset)
+			job.Stage("send")
+			job.Note("Replicating %s to %v", dataset, targets)
+			return replication.PushAll(ctx, client, z.Pool(), dataset, targets, job.Report)
 		})
 		return c.JSON(http.StatusAccepted, map[string]string{"job": id, "dataset": dataset})
 	})
 
+	// Every job this node runs is listed, including the builds its own cron
+	// starts, so a controller can see what the node is busy with and when it
+	// is idle.
+	//
 	// Listing exists so a restarted caller can find work it no longer has ids
 	// for. Without it a scheduler that lost its state could not tell a transfer
 	// still running from one that never started, and would try again -- the
 	// in-flight guard would refuse the duplicate, but as an error rather than
 	// as "already in progress".
 	e.GET("/replication/jobs", func(c *echo.Context) error {
-		return c.JSON(http.StatusOK, jobs.list(c.QueryParam("state")))
+		return c.JSON(http.StatusOK, reg.List(c.QueryParam("state")))
 	})
 
 	e.GET("/replication/jobs/:id", func(c *echo.Context) error {
-		j, ok := jobs.get(c.Param("id"))
+		j, ok := reg.Get(c.Param("id"))
 		if !ok {
 			return c.JSON(http.StatusNotFound, map[string]string{"error": "no such job"})
 		}
 		return c.JSON(http.StatusOK, j)
+	})
+
+	// The output of a job's scripts and zdapd's own notes on it, line by
+	// line. ?after=<seq> returns only the lines after one already fetched, so
+	// a caller following a running job does not fetch the whole log each time.
+	e.GET("/replication/jobs/:id/log", func(c *echo.Context) error {
+		after := 0
+		if a := c.QueryParam("after"); a != "" {
+			n, err := strconv.Atoi(a)
+			if err != nil || n < 0 {
+				return c.JSON(http.StatusBadRequest, map[string]string{"error": "after must be a line number"})
+			}
+			after = n
+		}
+		l, ok := reg.Log(c.Param("id"), after)
+		if !ok {
+			return c.JSON(http.StatusNotFound, map[string]string{"error": "no such job"})
+		}
+		return c.JSON(http.StatusOK, l)
 	})
 
 	addr := fmt.Sprintf(":%d", cfg.ReplicationPort)
@@ -233,128 +258,4 @@ func pickBase(bases, snaps []string, resource, requested string) (string, error)
 	}
 	sort.Strings(found)
 	return found[len(found)-1], nil
-}
-
-// --- job tracking -----------------------------------------------------------
-
-type job struct {
-	ID       string     `json:"id"`
-	State    string     `json:"state"` // running | done | failed
-	Started  time.Time  `json:"started"`
-	Finished *time.Time `json:"finished,omitempty"`
-	Error    string     `json:"error,omitempty"`
-
-	// Progress per peer, so a scheduler can tell a slow transfer from a stuck
-	// one rather than only seeing "running".
-	Progress map[string]replication.Progress `json:"progress,omitempty"`
-}
-
-type jobRegistry struct {
-	mu   sync.Mutex
-	jobs map[string]*job
-}
-
-func newJobs() *jobRegistry { return &jobRegistry{jobs: map[string]*job{}} }
-
-func (r *jobRegistry) start(fn func(context.Context, func(replication.Progress)) error) string {
-	id := newJobID()
-	j := &job{ID: id, State: "running", Started: time.Now(), Progress: map[string]replication.Progress{}}
-	r.mu.Lock()
-	r.jobs[id] = j
-	r.prune()
-	r.mu.Unlock()
-
-	report := func(p replication.Progress) {
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		j.Progress[p.Peer] = p
-	}
-
-	go func() {
-		// Deliberately not the request context: the work outlives the request
-		// that asked for it, and a poll-and-disconnect must not cancel a restore.
-		err := fn(context.Background(), report)
-		now := time.Now()
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		j.Finished = &now
-		if err != nil {
-			j.State, j.Error = "failed", err.Error()
-			return
-		}
-		j.State = "done"
-	}()
-	return id
-}
-
-// keepFinished caps how many completed jobs are remembered, so a daemon
-// replicating nightly does not accumulate them for its whole lifetime. Running
-// jobs are never pruned.
-const keepFinished = 100
-
-// prune drops the oldest finished jobs once there are more than keepFinished.
-// Caller holds the lock.
-func (r *jobRegistry) prune() {
-	var finished []*job
-	for _, j := range r.jobs {
-		if j.State != "running" {
-			finished = append(finished, j)
-		}
-	}
-	if len(finished) <= keepFinished {
-		return
-	}
-	sort.Slice(finished, func(i, k int) bool { return finished[i].Started.After(finished[k].Started) })
-	for _, j := range finished[keepFinished:] {
-		delete(r.jobs, j.ID)
-	}
-}
-
-// list returns jobs newest first, optionally filtered by state.
-func (r *jobRegistry) list(state string) []job {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	out := make([]job, 0, len(r.jobs))
-	for _, j := range r.jobs {
-		if state != "" && j.State != state {
-			continue
-		}
-		out = append(out, j.copy())
-	}
-	sort.Slice(out, func(i, k int) bool { return out[i].Started.After(out[k].Started) })
-	return out
-}
-
-func (r *jobRegistry) get(id string) (job, bool) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	j, ok := r.jobs[id]
-	if !ok {
-		return job{}, false
-	}
-	return j.copy(), true
-}
-
-// copy detaches a job from the registry. The Progress map is rebuilt because
-// the caller marshals it while the transfer keeps writing to it.
-func (j *job) copy() job {
-	out := *j
-	out.Progress = make(map[string]replication.Progress, len(j.Progress))
-	for k, v := range j.Progress {
-		out.Progress[k] = v
-	}
-	return out
-}
-
-// newJobID uses crypto/rand rather than the package's math/rand helper: job ids
-// are handed out over the network, and a guessable id lets a peer poll jobs it
-// did not start.
-func newJobID() string {
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		// crypto/rand failing is not something to paper over with a weak id.
-		panic(fmt.Sprintf("could not generate job id: %v", err))
-	}
-	return hex.EncodeToString(b[:])
 }

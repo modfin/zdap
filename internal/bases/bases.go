@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -19,6 +20,7 @@ import (
 	"github.com/moby/moby/api/types/network"
 	"github.com/moby/moby/client"
 	"github.com/modfin/zdap/internal"
+	"github.com/modfin/zdap/internal/jobs"
 	"github.com/modfin/zdap/internal/zfs"
 )
 
@@ -45,34 +47,59 @@ var prefetchSlots = make(chan struct{}, prefetchDepth)
 
 // runScript is a package variable so that tests can stand in for the real
 // retrieval and creation scripts.
-var runScript = func(script string, args ...string) (string, error) {
+//
+// Both of a script's streams go to the job's log as well, line by line, so the
+// controller can show what each restore printed. Stdout is also returned: the
+// retrieval script prints the downloaded file's name on it. Stderr still goes
+// to zdapd's own stderr too, as it always has, for the journal.
+var runScript = func(ctx context.Context, script string, args ...string) (string, error) {
+	t := jobs.FromContext(ctx)
+	jobOut, jobErr, done := t.Script(script)
+	defer done()
+
 	cmd := exec.Command(script, args...)
 	var out bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = os.Stderr
+	cmd.Stdout = io.MultiWriter(&out, jobOut)
+	cmd.Stderr = io.MultiWriter(os.Stderr, jobErr)
 	err := cmd.Run()
+	if err != nil {
+		t.Note("%s failed: %v", filepath.Base(script), err)
+	}
 	return out.String(), err
+}
+
+// say prints a progress message and adds it to the job's log.
+func say(ctx context.Context, format string, args ...any) {
+	msg := fmt.Sprintf(format, args...)
+	fmt.Println(msg)
+	jobs.FromContext(ctx).Note("%s", msg)
 }
 
 // retrieve runs the resource's retrieval script, serialized against other
 // retrievals but not against a restore that is already running.
-func retrieve(resourcePath string, r internal.Resource) (string, error) {
+func retrieve(ctx context.Context, resourcePath string, r internal.Resource) (string, error) {
 	retrievalMutex.Lock()
 	defer retrievalMutex.Unlock()
 
-	fmt.Println("Retrieving data")
-	return runScript(filepath.Join(resourcePath, r.Retrieval))
+	jobs.FromContext(ctx).Stage("download")
+	say(ctx, "Retrieving data for %s", r.Name)
+	return runScript(ctx, filepath.Join(resourcePath, r.Retrieval))
 }
 
 // CreateBaseAndSnap restores a resource into a new base dataset and snapshots
 // it, returning the name of the base it created so the caller can replicate it.
+//
+// When ctx carries a job, its stages, its base and its scripts' output are
+// recorded on it.
 //
 // r is taken by value on purpose: this runs for as long as the restore takes,
 // and a resource file may be reloaded while it does. The job keeps the
 // configuration it started with, so a reload can neither change the image,
 // the scripts nor the ZFS properties underneath a restore that is already
 // running.
-func CreateBaseAndSnap(resourcePath string, r internal.Resource, docker *client.Client, z *zfs.ZFS, snapCompletedCallback func()) (string, error) {
+func CreateBaseAndSnap(ctx context.Context, resourcePath string, r internal.Resource, docker *client.Client, z *zfs.ZFS, snapCompletedCallback func()) (string, error) {
+	job := jobs.FromContext(ctx)
+
 	// Resolved first of all: an invalid bind should fail the job before it
 	// downloads anything or creates a dataset, and a retrieval script may write
 	// straight into a bind source directory that this creates.
@@ -83,22 +110,26 @@ func CreateBaseAndSnap(resourcePath string, r internal.Resource, docker *client.
 
 	// Held for the whole job, so the number of resources that have downloaded a
 	// dump but not yet restored it stays bounded.
+	job.Stage("wait_download")
 	prefetchSlots <- struct{}{}
 	defer func() { <-prefetchSlots }()
 
-	file, err := retrieve(resourcePath, r)
+	file, err := retrieve(ctx, resourcePath, r)
 	if err != nil {
 		return "", err
 	}
 
 	// Before the lock, like the download: a pull touches neither the pool nor
 	// a running restore, and failing here leaves no dataset behind.
+	job.Stage("image")
 	if err := EnsureImage(context.Background(), docker, r.Docker.Image); err != nil {
 		return "", err
 	}
 
+	job.Stage("wait_restore")
 	baseCreationMutex.Lock()
 	defer baseCreationMutex.Unlock()
+	job.Stage("restore")
 
 	// Timed from here rather than from the top of the job, so that a base
 	// dataset's creation timestamp marks the start of the restore and not the
@@ -110,9 +141,12 @@ func CreateBaseAndSnap(resourcePath string, r internal.Resource, docker *client.
 	if err != nil {
 		return "", err
 	}
+	job.SetDataset(name)
 
-	ctx := context.Background()
-	resp, err := docker.ContainerCreate(ctx, client.ContainerCreateOptions{
+	// Docker calls are not bound to the job's context: a restore is not
+	// cancelled half way, which would leave a container on the base.
+	dctx := context.Background()
+	resp, err := docker.ContainerCreate(dctx, client.ContainerCreateOptions{
 		Config: &container.Config{
 			Image:       r.Docker.Image,
 			Entrypoint:  r.BaseEntrypoint(),
@@ -142,12 +176,12 @@ func CreateBaseAndSnap(resourcePath string, r internal.Resource, docker *client.
 	}
 
 	// Ignore ContainerStartResult since it currently is an empty struct
-	_, err = docker.ContainerStart(ctx, resp.ID, client.ContainerStartOptions{})
+	_, err = docker.ContainerStart(dctx, resp.ID, client.ContainerStartOptions{})
 	if err != nil {
 		return "", err
 	}
 
-	fmt.Println("Waiting for container", name, "to become healthy")
+	say(ctx, "Waiting for container %s to become healthy", name)
 	for {
 		t, err := docker.ContainerInspect(context.Background(), resp.ID, client.ContainerInspectOptions{})
 		if err != nil {
@@ -158,15 +192,15 @@ func CreateBaseAndSnap(resourcePath string, r internal.Resource, docker *client.
 		}
 		time.Sleep(time.Second)
 	}
-	fmt.Println("Container", name, "is healthy")
+	say(ctx, "Container %s is healthy", name)
 
-	fmt.Println("Creating", name, "database...")
-	_, err = runScript(filepath.Join(resourcePath, r.Creation), file, name)
+	say(ctx, "Creating %s database...", name)
+	_, err = runScript(ctx, filepath.Join(resourcePath, r.Creation), file, name)
 	if err != nil {
 		return "", err
 	}
 
-	fmt.Println("Container", name, "is being stopped")
+	say(ctx, "Container %s is being stopped", name)
 	err = stopBaseContainer(docker, resp.ID, name)
 	if err != nil {
 		return "", err
@@ -177,6 +211,7 @@ func CreateBaseAndSnap(resourcePath string, r internal.Resource, docker *client.
 		return "", err
 	}
 
+	job.Stage("snapshot")
 	err = z.SnapDataset(name, r.Name, t)
 	if err != nil {
 		return "", err
@@ -185,7 +220,7 @@ func CreateBaseAndSnap(resourcePath string, r internal.Resource, docker *client.
 		snapCompletedCallback()
 	}
 
-	fmt.Println("Database", name, "restore done")
+	say(ctx, "Database %s restore done", name)
 	return name, err
 }
 
