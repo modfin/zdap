@@ -1,0 +1,88 @@
+// Package controller holds the zdap-controller: the central config, queue and
+// trigger service for a fleet of zdapd instances. See zdap-controller.md.
+package controller
+
+import (
+	"crypto/tls"
+	"crypto/x509"
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/caarlos0/env/v11"
+)
+
+// Config is read from the environment.
+type Config struct {
+	// Listen is where the web UI is served. Localhost by default: the
+	// controller has no authentication of its own and is meant to sit behind
+	// cloudflared and epoxy when deployed.
+	Listen string `env:"CONTROLLER_LISTEN" envDefault:"127.0.0.1:43200"`
+
+	// DB is the SQLite file holding instances, config versions and history.
+	DB string `env:"CONTROLLER_DB" envDefault:"zdap-controller.db"`
+
+	// PollInterval is how often each instance is asked for its status.
+	PollInterval time.Duration `env:"CONTROLLER_POLL_INTERVAL" envDefault:"10s"`
+
+	// User is sent as the auth header to zdapd's developer API, which only
+	// uses it to tell owners apart.
+	User string `env:"CONTROLLER_USER" envDefault:"zdap-controller"`
+
+	// The controller's client certificate from the fleet CA, used for zdapd's
+	// mTLS server. All three or none: without them the controller still shows
+	// status from the developer API, but cannot see jobs.
+	TLSCa   string `env:"CONTROLLER_TLS_CA"`
+	TLSCert string `env:"CONTROLLER_TLS_CERT"`
+	TLSKey  string `env:"CONTROLLER_TLS_KEY"`
+}
+
+// LoadConfig reads the configuration from the environment.
+func LoadConfig() (Config, error) {
+	var c Config
+	if err := env.Parse(&c); err != nil {
+		return c, err
+	}
+	if c.PollInterval < time.Second {
+		return c, fmt.Errorf("CONTROLLER_POLL_INTERVAL must be at least 1s, got %s", c.PollInterval)
+	}
+	return c, nil
+}
+
+// ClientTLS returns the TLS config for dialling zdapd's mTLS server, or nil
+// when no certificate is configured. Like zdapd, it refuses a partial setup
+// rather than quietly running without it.
+func (c Config) ClientTLS() (*tls.Config, error) {
+	set := 0
+	for _, v := range []string{c.TLSCa, c.TLSCert, c.TLSKey} {
+		if v != "" {
+			set++
+		}
+	}
+	switch set {
+	case 0:
+		return nil, nil
+	case 3:
+	default:
+		return nil, fmt.Errorf("controller TLS is partially configured: set all of CONTROLLER_TLS_CA, CONTROLLER_TLS_CERT and CONTROLLER_TLS_KEY, or none")
+	}
+
+	cert, err := tls.LoadX509KeyPair(c.TLSCert, c.TLSKey)
+	if err != nil {
+		return nil, fmt.Errorf("could not load controller certificate %s / key %s: %w", c.TLSCert, c.TLSKey, err)
+	}
+	pem, err := os.ReadFile(c.TLSCa)
+	if err != nil {
+		return nil, fmt.Errorf("could not read fleet CA %s: %w", c.TLSCa, err)
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(pem) {
+		return nil, fmt.Errorf("fleet CA %s contains no usable certificate", c.TLSCa)
+	}
+	return &tls.Config{
+		Certificates: []tls.Certificate{cert},
+		RootCAs:      pool,
+		MinVersion:   tls.VersionTLS13,
+		NextProtos:   []string{"http/1.1"},
+	}, nil
+}

@@ -1,0 +1,79 @@
+{{define "title"}}{{.Instance.Name}}{{end}}
+
+{{define "content"}}
+<div class="head">
+  <div>
+    <h1>{{.Instance.Name}}</h1>
+    <p class="sub">API {{.Instance.APIAddr}} · replication {{.Instance.ReplicationAddr}} · added {{ts .Instance.CreatedAt}}</p>
+  </div>
+  <form method="post" action="/instances/{{.Instance.ID}}/delete" onsubmit="return confirm('Remove {{.Instance.Name}} from the controller? Nothing on the instance changes.')">
+    <button type="submit" class="quiet">Remove from controller</button>
+  </form>
+</div>
+<div hx-get="/partials/instances/{{.Instance.ID}}" hx-trigger="every 5s" hx-swap="innerHTML">
+{{template "live" .}}
+</div>
+{{end}}
+
+{{define "live"}}
+<section class="cards">
+  <div class="card"><span class="label">Mode</span><span class="mode {{.Instance.Mode}}">{{.Instance.Mode}}</span></div>
+  <div class="card"><span class="label">State</span>
+    {{if .Up}}<span><span class="dot up"></span>up</span>{{else if .Polled.IsZero}}<span><span class="dot"></span>waiting</span>{{else}}<span><span class="dot down"></span>down</span>{{end}}
+    <span class="sub">polled {{ago .Polled}}</span></div>
+  {{with .Status}}
+  <div class="card"><span class="label">Disk free</span><b>{{bytes .FreeDisk}}</b><span class="sub">of {{bytes .TotalDisk}}</span></div>
+  <div class="card"><span class="label">Load</span><b>{{printf "%.2f" .Load1}}</b><span class="sub">{{printf "%.2f / %.2f" .Load5 .Load15}}</span></div>
+  <div class="card"><span class="label">Memory used</span><b>{{pct .UsedMem .TotalMem}}%</b><span class="sub">ARC {{bytes .ArcSize}}</span></div>
+  <div class="card"><span class="label">Snaps / clones</span><b>{{.Snaps}} / {{.Clones}}</b></div>
+  {{end}}
+</section>
+{{if and (not .Up) (not .Polled.IsZero)}}<p class="error">Developer API unreachable: {{.StatusErr}}{{if not .Seen.IsZero}} (figures from {{ago .Seen}}){{end}}</p>{{end}}
+
+<h2>Resources</h2>
+<div class="scroll">
+<table class="grid">
+  <thead><tr><th>Resource</th><th>Newest base</th><th>Age</th><th class="num">Snaps</th><th class="num">Clones</th><th class="num">Pooled ready</th></tr></thead>
+  <tbody>
+  {{range .Bases}}
+  <tr>
+    <td>{{.Resource}}</td>
+    <td>{{ts .Newest}}</td>
+    <td><span class="{{if stale .Newest}}warn{{end}}">{{age .Newest}}</span></td>
+    <td class="num">{{.Snaps}}</td>
+    <td class="num">{{.Clones}}</td>
+    <td class="num">{{if .ClonePoolMin}}{{.PooledAvailable}} of {{.ClonePoolMin}}{{else}}<span class="sub">no pool</span>{{end}}</td>
+  </tr>
+  {{else}}
+  <tr><td colspan="6" class="empty">No resources reported.</td></tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+
+<h2>Jobs</h2>
+{{if .NoTLS}}<p class="sub">The controller has no client certificate (CONTROLLER_TLS_*), so it cannot read jobs from the mTLS server. Stored jobs are listed below.</p>
+{{else if .JobsErr}}<p class="error">Could not read jobs from the instance: {{.JobsErr}}. Stored jobs are listed below.</p>{{end}}
+{{with .HistoryErr}}<p class="error">Could not read stored jobs: {{.}}</p>{{end}}
+<div class="scroll">
+<table class="grid">
+  <thead><tr><th>Job</th><th>Started by</th><th>State</th><th>Stage</th><th>Started</th><th class="num">Took</th><th>Output</th></tr></thead>
+  <tbody>
+  {{$i := .Instance}}
+  {{range .History}}
+  <tr>
+    <td><a href="/instances/{{$i.ID}}/jobs/{{.ID}}">{{if .Resource}}{{.Resource}}{{else}}<code>{{short .ID}}</code>{{end}}</a><div class="sub">{{.Kind}}</div></td>
+    <td>{{.Trigger}}</td>
+    <td><span class="state {{.State}}">{{.State}}</span>{{if and (eq .State "done") .ErrorLine}} <span class="state witherrors" title="Exited 0, but wrote errors to stderr">with errors</span>{{end}}</td>
+    <td>{{current .Stages}}{{range $peer, $p := .Progress}}{{$pc := progress $p}}{{if ge $pc 0}}<div class="meter" title="{{$peer}}"><i style="width:{{$pc}}%"></i></div>{{end}}{{end}}</td>
+    <td>{{ts .Started}}</td>
+    <td class="num">{{dur .Started .Finished}}</td>
+    <td class="out">{{if .Error}}{{with .ErrorLine}}<span class="bad mono" title="{{.}}">{{.}}</span>{{end}}<span class="{{if .ErrorLine}}sub{{else}}warn{{end}} mono">{{.Error}}</span>{{else if and (eq .State "done") .ErrorLine}}<span class="warn mono" title="{{.ErrorLine}}">{{.ErrorLine}}</span>{{else if .Script}}<span class="mono"><b>{{.Script}}</b>{{with .LastLine}}: {{.}}{{end}}</span>{{else}}<span class="sub mono">{{.LastLine}}</span>{{end}}</td>
+  </tr>
+  {{else}}
+  <tr><td colspan="7" class="empty">No jobs yet.</td></tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{end}}

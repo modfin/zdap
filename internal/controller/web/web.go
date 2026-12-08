@@ -1,0 +1,422 @@
+// Package web serves the controller's web UI: server-rendered pages, with
+// htmx refreshing the live parts.
+package web
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"embed"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"html/template"
+	"io/fs"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/labstack/echo/v5"
+	"github.com/modfin/zdap/internal/controller/fleet"
+	"github.com/modfin/zdap/internal/controller/store"
+	"github.com/modfin/zdap/internal/jobs"
+	"github.com/modfin/zdap/internal/replication"
+)
+
+//go:embed templates static
+var assets embed.FS
+
+// DefaultReplicationPort is zdapd's default REPLICATION_PORT.
+const DefaultReplicationPort = 43220
+
+// Server is the web UI.
+type Server struct {
+	store *store.Store
+	fleet *fleet.Fleet
+	pages map[string]*template.Template
+}
+
+// New parses the templates.
+func New(st *store.Store, fl *fleet.Fleet) (*Server, error) {
+	s := &Server{store: st, fleet: fl, pages: map[string]*template.Template{}}
+	for _, p := range []string{"overview", "instance", "job"} {
+		t, err := template.New(p).Funcs(funcs).ParseFS(assets, "templates/layout.html", "templates/"+p+".html")
+		if err != nil {
+			return nil, fmt.Errorf("template %s: %w", p, err)
+		}
+		s.pages[p] = t
+	}
+	return s, nil
+}
+
+// Handler returns the routes.
+func (s *Server) Handler() http.Handler {
+	e := echo.New()
+	e.Use(sameOrigin)
+
+	static, _ := fs.Sub(assets, "static")
+	e.StaticFS("/static", static)
+
+	e.GET("/", s.overview)
+	e.GET("/partials/instances", s.overviewRows)
+	e.POST("/instances", s.addInstance)
+	e.GET("/instances/:id", s.instance)
+	e.GET("/partials/instances/:id", s.instancePartial)
+	e.POST("/instances/:id/delete", s.deleteInstance)
+	e.GET("/instances/:id/jobs/:job", s.job)
+	e.GET("/partials/instances/:id/jobs/:job", s.jobPartial)
+	e.GET("/partials/instances/:id/jobs/:job/log", s.jobLog)
+	return e
+}
+
+// Serve listens on addr until ctx is done.
+func (s *Server) Serve(ctx context.Context, addr string) error {
+	srv := &http.Server{Addr: addr, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		<-ctx.Done()
+		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(sctx)
+	}()
+	slog.Info("web UI listening", "addr", "http://"+addr)
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+// sameOrigin refuses state-changing requests from other sites. The UI has no
+// login of its own, so without this any page a user visits could post a form
+// to it.
+func sameOrigin(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		r := c.Request()
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			return next(c)
+		}
+		origin := r.Header.Get("Origin")
+		if origin == "" {
+			return next(c)
+		}
+		u, err := url.Parse(origin)
+		if err != nil || u.Host != r.Host {
+			return c.String(http.StatusForbidden, "cross-site request refused")
+		}
+		return next(c)
+	}
+}
+
+func (s *Server) render(c *echo.Context, code int, page, name string, data any) error {
+	var buf bytes.Buffer
+	if err := s.pages[page].ExecuteTemplate(&buf, name, data); err != nil {
+		slog.Error("render", "page", page, "template", name, "err", err)
+		return c.String(http.StatusInternalServerError, "could not render page")
+	}
+	return c.HTMLBlob(code, buf.Bytes())
+}
+
+type overviewData struct {
+	Snaps []*fleet.Snapshot
+	Form  addForm
+	Now   time.Time
+}
+
+type addForm struct {
+	Name            string
+	APIAddr         string
+	ReplicationPort string
+	Error           string
+}
+
+func (s *Server) overviewData(c *echo.Context, f addForm) (overviewData, error) {
+	snaps, err := s.fleet.Snapshots(c.Request().Context())
+	if f.ReplicationPort == "" {
+		f.ReplicationPort = strconv.Itoa(DefaultReplicationPort)
+	}
+	return overviewData{Snaps: snaps, Form: f, Now: time.Now()}, err
+}
+
+func (s *Server) overview(c *echo.Context) error {
+	d, err := s.overviewData(c, addForm{})
+	if err != nil {
+		return err
+	}
+	return s.render(c, http.StatusOK, "overview", "layout", d)
+}
+
+func (s *Server) overviewRows(c *echo.Context) error {
+	d, err := s.overviewData(c, addForm{})
+	if err != nil {
+		return err
+	}
+	return s.render(c, http.StatusOK, "overview", "rows", d)
+}
+
+func (s *Server) addInstance(c *echo.Context) error {
+	f := addForm{
+		Name:            strings.TrimSpace(c.FormValue("name")),
+		APIAddr:         strings.TrimSpace(c.FormValue("api_addr")),
+		ReplicationPort: strings.TrimSpace(c.FormValue("replication_port")),
+	}
+	port, err := validateInstance(f)
+	if err == nil {
+		_, err = s.store.AddInstance(c.Request().Context(), f.Name, f.APIAddr, port)
+	}
+	if err != nil {
+		f.Error = err.Error()
+		d, derr := s.overviewData(c, f)
+		if derr != nil {
+			return derr
+		}
+		return s.render(c, http.StatusBadRequest, "overview", "layout", d)
+	}
+	s.fleet.PollSoon()
+	return c.Redirect(http.StatusSeeOther, "/")
+}
+
+func validateInstance(f addForm) (int, error) {
+	if f.Name == "" || len(f.Name) > 64 {
+		return 0, errors.New("name is required, at most 64 characters")
+	}
+	host, p, err := net.SplitHostPort(f.APIAddr)
+	if err != nil || host == "" {
+		return 0, fmt.Errorf("API address %q is not host:port", f.APIAddr)
+	}
+	if n, err := strconv.Atoi(p); err != nil || n < 1 || n > 65535 {
+		return 0, fmt.Errorf("API port %q is not a port number", p)
+	}
+	port, err := strconv.Atoi(f.ReplicationPort)
+	if err != nil || port < 1 || port > 65535 {
+		return 0, fmt.Errorf("replication port %q is not a port number", f.ReplicationPort)
+	}
+	return port, nil
+}
+
+func (s *Server) snapshot(c *echo.Context) (*fleet.Snapshot, error) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		return nil, store.ErrNotFound
+	}
+	return s.fleet.Snapshot(c.Request().Context(), id)
+}
+
+// historyLimit is how many jobs the instance page lists.
+const historyLimit = 50
+
+// instanceView is an instance's page: its snapshot and its jobs.
+type instanceView struct {
+	*fleet.Snapshot
+	History    []fleet.Job
+	HistoryErr string
+}
+
+func (s *Server) instanceView(c *echo.Context) (instanceView, error) {
+	snap, err := s.snapshot(c)
+	if err != nil {
+		return instanceView{}, err
+	}
+	v := instanceView{Snapshot: snap}
+	if v.History, err = s.fleet.History(c.Request().Context(), snap, historyLimit); err != nil {
+		v.HistoryErr = err.Error()
+	}
+	return v, nil
+}
+
+func (s *Server) instance(c *echo.Context) error {
+	v, err := s.instanceView(c)
+	if errors.Is(err, store.ErrNotFound) {
+		return c.String(http.StatusNotFound, "no such instance")
+	}
+	if err != nil {
+		return err
+	}
+	return s.render(c, http.StatusOK, "instance", "layout", v)
+}
+
+func (s *Server) instancePartial(c *echo.Context) error {
+	v, err := s.instanceView(c)
+	if errors.Is(err, store.ErrNotFound) {
+		return c.String(http.StatusNotFound, "no such instance")
+	}
+	if err != nil {
+		return err
+	}
+	return s.render(c, http.StatusOK, "instance", "live", v)
+}
+
+// jobView is a job's page.
+type jobView struct {
+	Instance store.Instance
+	Job      fleet.Job
+	// Live says the job came from the instance rather than the store.
+	Live bool
+	Log  jobs.Log
+	// LogErr is why the log could not be read.
+	LogErr string
+}
+
+func (s *Server) jobView(c *echo.Context, withLog bool) (jobView, error) {
+	snap, err := s.snapshot(c)
+	if err != nil {
+		return jobView{}, err
+	}
+	ctx := c.Request().Context()
+	j, live, err := s.fleet.Job(ctx, snap, c.Param("job"))
+	if err != nil {
+		return jobView{}, err
+	}
+	v := jobView{Instance: snap.Instance, Job: j, Live: live}
+	if withLog {
+		if v.Log, err = s.fleet.JobLog(ctx, snap.Instance, j.ID, 0, live); err != nil {
+			v.LogErr = err.Error()
+		}
+	}
+	return v, nil
+}
+
+// pollDone is htmx's status for "stop polling": sent once a job has finished,
+// so its page stops asking.
+const pollDone = 286
+
+func (s *Server) jobRender(c *echo.Context, name string, withLog bool) error {
+	v, err := s.jobView(c, withLog)
+	if errors.Is(err, store.ErrNotFound) {
+		return c.String(http.StatusNotFound, "no such job")
+	}
+	if err != nil {
+		return err
+	}
+	code := http.StatusOK
+	if name != "layout" && v.Job.State != jobs.Running {
+		code = pollDone
+	}
+	return s.render(c, code, "job", name, v)
+}
+
+func (s *Server) job(c *echo.Context) error        { return s.jobRender(c, "layout", true) }
+func (s *Server) jobPartial(c *echo.Context) error { return s.jobRender(c, "info", false) }
+func (s *Server) jobLog(c *echo.Context) error     { return s.jobRender(c, "log", true) }
+
+func (s *Server) deleteInstance(c *echo.Context) error {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		return c.String(http.StatusNotFound, "no such instance")
+	}
+	if err := s.store.DeleteInstance(c.Request().Context(), id); err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	s.fleet.PollSoon()
+	return c.Redirect(http.StatusSeeOther, "/")
+}
+
+// assetVersion changes whenever the static files do, so a browser that
+// cached the old ones fetches the new ones after an upgrade.
+var assetVersion = func() string {
+	h := sha256.New()
+	_ = fs.WalkDir(assets, "static", func(path string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			b, _ := assets.ReadFile(path)
+			h.Write(b)
+		}
+		return nil
+	})
+	return hex.EncodeToString(h.Sum(nil))[:12]
+}()
+
+var funcs = template.FuncMap{
+	"asset": func() string { return assetVersion },
+	"bytes": func(b uint64) string {
+		const unit = 1024
+		if b < unit {
+			return fmt.Sprintf("%d B", b)
+		}
+		div, exp := uint64(unit), 0
+		for n := b / unit; n >= unit; n /= unit {
+			div *= unit
+			exp++
+		}
+		return fmt.Sprintf("%.1f %ciB", float64(b)/float64(div), "KMGTPE"[exp])
+	},
+	"pct": func(part, total uint64) int {
+		if total == 0 {
+			return 0
+		}
+		return int(part * 100 / total)
+	},
+	"ago": func(t time.Time) string {
+		if t.IsZero() {
+			return "never"
+		}
+		return duration(time.Since(t)) + " ago"
+	},
+	"age": func(t time.Time) string {
+		if t.IsZero() {
+			return "no base"
+		}
+		return duration(time.Since(t))
+	},
+	"stale": func(t time.Time) bool { return !t.IsZero() && time.Since(t) > 36*time.Hour },
+	"ts": func(t time.Time) string {
+		if t.IsZero() {
+			return ""
+		}
+		return t.Local().Format("2006-01-02 15:04:05")
+	},
+	"tsp": func(t *time.Time) string {
+		if t == nil {
+			return ""
+		}
+		return t.Local().Format("2006-01-02 15:04:05")
+	},
+	// dur is how long from a to b, or until now while b is nil.
+	"dur": func(a time.Time, b *time.Time) string {
+		end := time.Now()
+		if b != nil {
+			end = *b
+		}
+		return duration(end.Sub(a))
+	},
+	"short": func(id string) string {
+		if len(id) > 8 {
+			return id[:8]
+		}
+		return id
+	},
+	"clock": func(t time.Time) string { return t.Local().Format("15:04:05") },
+	"inc":   func(n int) int { return n + 1 },
+	// current is the stage a job is in, or the last it reached.
+	"current": func(st []jobs.Stage) string {
+		if len(st) == 0 {
+			return ""
+		}
+		return st[len(st)-1].Name
+	},
+	// u converts zfs send's int64 byte counts for bytes.
+	"u": func(n int64) uint64 {
+		if n < 0 {
+			return 0
+		}
+		return uint64(n)
+	},
+	// progress is -1 when zfs send gave no estimate.
+	"progress": func(p replication.Progress) int {
+		return int(p.Percent())
+	},
+}
+
+func duration(d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return fmt.Sprintf("%ds", int(d.Seconds()))
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", int(d.Minutes()))
+	case d < 48*time.Hour:
+		return fmt.Sprintf("%dh %dm", int(d.Hours()), int(d.Minutes())%60)
+	default:
+		return fmt.Sprintf("%dd %dh", int(d.Hours())/24, int(d.Hours())%24)
+	}
+}

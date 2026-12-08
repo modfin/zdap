@@ -1,0 +1,19 @@
+{{define "layout"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{template "title" .}} · zdap-controller</title>
+<link rel="stylesheet" href="/static/app.css?v={{asset}}">
+<script src="/static/poll.js?v={{asset}}" defer></script>
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="/">zdap-controller</a>
+  <nav><a href="/">Instances</a></nav>
+</header>
+<main>
+{{template "content" .}}
+</main>
+</body>
+</html>{{end}}

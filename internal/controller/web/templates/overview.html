@@ -1,0 +1,63 @@
+{{define "title"}}Instances{{end}}
+
+{{define "content"}}
+<div class="head">
+  <h1>Instances</h1>
+  <details class="add" {{if .Form.Error}}open{{end}}>
+    <summary class="button">Add instance</summary>
+    <form method="post" action="/instances" class="addform">
+      {{with .Form.Error}}<p class="error">{{.}}</p>{{end}}
+      <label>Name <input name="name" value="{{.Form.Name}}" required maxlength="64" placeholder="zdap-1"></label>
+      <label>API address <input name="api_addr" value="{{.Form.APIAddr}}" required placeholder="127.0.0.1:43210"></label>
+      <label>Replication port <input name="replication_port" value="{{.Form.ReplicationPort}}" required inputmode="numeric"></label>
+      <p class="hint">New instances start in monitoring mode: the controller only reads from them.</p>
+      <button type="submit">Add</button>
+    </form>
+  </details>
+</div>
+
+<div class="scroll">
+<table class="grid">
+  <thead>
+    <tr>
+      <th>Instance</th><th>Mode</th><th>State</th><th>Running</th>
+      <th class="num">Load 1m</th><th>Disk free</th><th class="num">Memory used</th>
+      <th class="num">Resources</th><th class="num">Snaps</th><th class="num">Clones</th>
+      <th>Oldest newest base</th>
+    </tr>
+  </thead>
+  <tbody hx-get="/partials/instances" hx-trigger="every 5s" hx-swap="innerHTML">
+    {{template "rows" .}}
+  </tbody>
+</table>
+</div>
+{{end}}
+
+{{define "rows"}}
+{{range .Snaps}}
+<tr>
+  <td><a href="/instances/{{.Instance.ID}}"><b>{{.Instance.Name}}</b></a><div class="sub">{{.Instance.APIAddr}}</div></td>
+  <td><span class="mode {{.Instance.Mode}}">{{.Instance.Mode}}</span></td>
+  <td>
+    {{if .Up}}<span class="dot up"></span>up
+    {{else if .Polled.IsZero}}<span class="dot"></span>waiting
+    {{else}}<span class="dot down"></span>down<div class="sub" title="{{.StatusErr}}">seen {{ago .Seen}}</div>{{end}}
+    {{if .NoTLS}}<div class="sub">no mTLS</div>{{else if .JobsErr}}<div class="sub warn" title="{{.JobsErr}}">jobs unreadable</div>{{end}}
+  </td>
+  <td class="running">{{$i := .Instance}}{{range .Running}}<div class="job"><a href="/instances/{{$i.ID}}/jobs/{{.ID}}">{{if .Resource}}{{.Resource}}{{else}}{{.Kind}}{{end}}</a> <span class="state running">{{current .Stages}}</span> <span class="sub">{{dur .Started .Finished}}</span>{{if .Script}}<div class="sub mono" title="{{.LastLine}}">{{.Script}}{{with .LastLine}}: {{.}}{{end}}</div>{{end}}</div>{{else}}<span class="sub">idle</span>{{end}}</td>
+  {{with .Status}}
+  <td class="num">{{printf "%.2f" .Load1}}</td>
+  <td><div class="meter"><i style="width:{{pct .UsedDisk .TotalDisk}}%"></i></div><div class="sub">{{bytes .FreeDisk}} of {{bytes .TotalDisk}}</div></td>
+  <td class="num">{{pct .UsedMem .TotalMem}}%</td>
+  <td class="num">{{len .Resources}}</td>
+  <td class="num">{{.Snaps}}</td>
+  <td class="num">{{.Clones}}</td>
+  {{else}}
+  <td colspan="6" class="sub">no status yet</td>
+  {{end}}
+  <td>{{with .OldestBase}}<span class="{{if stale .}}warn{{end}}">{{age .}}</span>{{else}}<span class="sub">none</span>{{end}}</td>
+</tr>
+{{else}}
+<tr><td colspan="11" class="empty">No instances yet. Add one to start monitoring it.</td></tr>
+{{end}}
+{{end}}

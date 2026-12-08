@@ -1,0 +1,76 @@
+{{define "title"}}{{if .Job.Resource}}{{.Job.Resource}}{{else}}{{.Job.Kind}}{{end}} on {{.Instance.Name}}{{end}}
+
+{{define "content"}}
+<div class="head">
+  <div>
+    <p class="sub"><a href="/instances/{{.Instance.ID}}">{{.Instance.Name}}</a> / jobs</p>
+    <h1>{{.Job.Kind}} {{.Job.Resource}}</h1>
+    <p class="sub">job <code>{{.Job.ID}}</code> · started by {{.Job.Trigger}}{{if not .Live}} · from the controller's history{{end}}</p>
+  </div>
+</div>
+<div {{if eq .Job.State "running"}}hx-get="/partials/instances/{{.Instance.ID}}/jobs/{{.Job.ID}}" hx-trigger="every 3s"{{end}}>
+{{template "info" .}}
+</div>
+
+<h2>Log</h2>
+<div class="log follow" {{if eq .Job.State "running"}}hx-get="/partials/instances/{{.Instance.ID}}/jobs/{{.Job.ID}}/log" hx-trigger="every 3s"{{end}}>
+{{template "log" .}}
+</div>
+{{end}}
+
+{{define "info"}}
+{{with .Job}}
+<section class="cards">
+  <div class="card"><span class="label">State</span><span class="state {{.State}}">{{.State}}</span></div>
+  <div class="card"><span class="label">Started</span><b>{{clock .Started}}</b><span class="sub">{{ts .Started}}</span></div>
+  <div class="card"><span class="label">{{if .Finished}}Took{{else}}Running for{{end}}</span><b>{{dur .Started .Finished}}</b></div>
+  {{with .Dataset}}<div class="card"><span class="label">Base</span><span class="mono">{{.}}</span></div>{{end}}
+  {{with .Script}}<div class="card"><span class="label">Script running</span><span class="mono">{{.}}</span></div>{{end}}
+</section>
+{{if .Error}}<div class="error">
+  {{with .ErrorLine}}<div class="mono errline">{{.}}</div>{{end}}
+  <div class="sub">{{.Error}}{{if .ErrorLine}} · <a href="#l{{.ErrorSeq}}">show in log</a>{{end}}</div>
+</div>{{else if and (eq .State "done") .ErrorLine}}<div class="warning">
+  <div class="mono errline">{{.ErrorLine}}</div>
+  <div class="sub">Finished, but its scripts wrote errors to stderr. They exited 0, so zdapd counted the job as successful. · <a href="#l{{.ErrorSeq}}">show in log</a></div>
+</div>{{end}}
+
+{{if .Stages}}
+<h2>Stages</h2>
+<div class="stages">
+  {{range .Stages}}
+  <div class="stage {{if not .Finished}}open{{end}}"><span>{{.Name}}</span><b>{{dur .Started .Finished}}</b><span class="sub">{{clock .Started}}</span></div>
+  {{end}}
+</div>
+{{end}}
+
+{{if .Progress}}
+<h2>Sends</h2>
+<div class="scroll"><table class="grid">
+  <thead><tr><th>Peer</th><th>Progress</th><th>Sent</th><th>Rate</th></tr></thead>
+  <tbody>
+  {{range $peer, $p := .Progress}}{{$pc := progress $p}}
+  <tr><td>{{$peer}}</td>
+    <td>{{if ge $pc 0}}<div class="meter"><i style="width:{{$pc}}%"></i></div><span class="sub">{{$pc}}%</span>{{else}}<span class="sub">no estimate</span>{{end}}</td>
+    <td>{{bytes (u $p.Sent)}}{{if gt $p.Total 0}} of {{bytes (u $p.Total)}}{{end}}</td>
+    <td>{{bytes (u $p.Rate)}}/s</td></tr>
+  {{end}}
+  </tbody>
+</table></div>
+{{end}}
+{{end}}
+{{end}}
+
+{{define "log"}}
+{{with .LogErr}}<p class="error">Could not read the log: {{.}}</p>{{end}}
+<table class="loglines">
+{{$lines := .Log.Lines}}{{$dropped := .Log.Dropped}}{{$prev := 0}}
+{{range $lines}}
+{{if and (gt $dropped 0) (gt .Seq (inc $prev))}}<tr class="gap"><td colspan="3">… {{$dropped}} lines dropped from the middle of this log …</td></tr>{{end}}
+<tr id="l{{.Seq}}" class="{{.Stream}}{{if eq .Seq $.Job.ErrorSeq}}{{if $.Job.Error}} hit{{else if eq $.Job.State "done"}} warnhit{{end}}{{end}}"><td class="t">{{clock .Time}}</td><td class="src">{{if .Script}}{{.Script}}{{else}}{{.Stream}}{{end}}</td><td class="text">{{.Text}}</td></tr>
+{{$prev = .Seq}}
+{{else}}
+{{if not $.LogErr}}<tr><td class="empty" colspan="3">Nothing logged yet.</td></tr>{{end}}
+{{end}}
+</table>
+{{end}}
