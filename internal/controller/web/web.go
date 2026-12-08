@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/labstack/echo/v5"
+	"github.com/modfin/zdap/internal/controller/auth"
 	"github.com/modfin/zdap/internal/controller/fleet"
 	"github.com/modfin/zdap/internal/controller/store"
 	"github.com/modfin/zdap/internal/jobs"
@@ -37,18 +38,24 @@ const DefaultReplicationPort = 43220
 type Server struct {
 	store *store.Store
 	fleet *fleet.Fleet
-	pages map[string]*template.Template
+	// verifier checks epoxy's token on every request; nil when auth is off.
+	verifier *auth.Verifier
+	// pages render the partials. layouts are the same templates, never run:
+	// a full page is rendered from a clone of one, given the request's user.
+	pages, layouts map[string]*template.Template
 }
 
-// New parses the templates.
-func New(st *store.Store, fl *fleet.Fleet) (*Server, error) {
-	s := &Server{store: st, fleet: fl, pages: map[string]*template.Template{}}
-	for _, p := range []string{"overview", "instance", "job", "resources", "resource", "version"} {
-		t, err := template.New(p).Funcs(funcs).ParseFS(assets, "templates/layout.html", "templates/parts.html", "templates/"+p+".html")
-		if err != nil {
-			return nil, fmt.Errorf("template %s: %w", p, err)
+// New parses the templates. verifier is nil to run without auth.
+func New(st *store.Store, fl *fleet.Fleet, verifier *auth.Verifier) (*Server, error) {
+	s := &Server{store: st, fleet: fl, verifier: verifier, pages: map[string]*template.Template{}, layouts: map[string]*template.Template{}}
+	for _, p := range []string{"overview", "instance", "job", "resources", "resource", "version", "audit"} {
+		for _, m := range []map[string]*template.Template{s.pages, s.layouts} {
+			t, err := template.New(p).Funcs(funcs).ParseFS(assets, "templates/layout.html", "templates/parts.html", "templates/"+p+".html")
+			if err != nil {
+				return nil, fmt.Errorf("template %s: %w", p, err)
+			}
+			m[p] = t
 		}
-		s.pages[p] = t
 	}
 	return s, nil
 }
@@ -56,6 +63,9 @@ func New(st *store.Store, fl *fleet.Fleet) (*Server, error) {
 // Handler returns the routes.
 func (s *Server) Handler() http.Handler {
 	e := echo.New()
+	// First, so that nothing, not even a static file, is served to a
+	// request that has not shown who sent it.
+	e.Use(s.authenticate)
 	e.Use(sameOrigin)
 
 	static, _ := fs.Sub(assets, "static")
@@ -71,6 +81,7 @@ func (s *Server) Handler() http.Handler {
 	e.GET("/resources/:name", s.resource)
 	e.GET("/config/:id", s.configVersion)
 	e.POST("/config/refresh", s.refreshConfig)
+	e.GET("/audit", s.audit)
 	e.GET("/instances/:id/jobs/:job", s.job)
 	e.GET("/partials/instances/:id/jobs/:job", s.jobPartial)
 	e.GET("/partials/instances/:id/jobs/:job/log", s.jobLog)
@@ -91,6 +102,37 @@ func (s *Server) Serve(ctx context.Context, addr string) error {
 		return err
 	}
 	return nil
+}
+
+// userKey is where authenticate leaves the user in the echo context.
+const userKey = "user"
+
+// AuthOff is who a change is recorded as made by when auth is off.
+const AuthOff = "(auth off)"
+
+// authenticate lets in only requests with a valid token from epoxy, and
+// records who sent them.
+func (s *Server) authenticate(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		if s.verifier == nil {
+			c.Set(userKey, AuthOff)
+			return next(c)
+		}
+		r := c.Request()
+		user, err := s.verifier.Verify(r.Header.Get(auth.Header))
+		if err != nil {
+			slog.Warn("request refused", "method", r.Method, "path", r.URL.Path, "remote", r.RemoteAddr, "err", err)
+			return c.String(http.StatusUnauthorized, "not signed in: the controller is only reachable through epoxy")
+		}
+		c.Set(userKey, user)
+		return next(c)
+	}
+}
+
+// user is who sent the request, as authenticate found.
+func user(c *echo.Context) string {
+	u, _ := c.Get(userKey).(string)
+	return u
 }
 
 // sameOrigin refuses state-changing requests from other sites. The UI has no
@@ -115,8 +157,20 @@ func sameOrigin(next echo.HandlerFunc) echo.HandlerFunc {
 }
 
 func (s *Server) render(c *echo.Context, code int, page, name string, data any) error {
+	t := s.pages[page]
+	if name == "layout" {
+		// The header shows who is signed in. Partials do not, so only a
+		// full page pays for the clone.
+		var err error
+		if t, err = s.layouts[page].Clone(); err != nil {
+			slog.Error("render", "page", page, "err", err)
+			return c.String(http.StatusInternalServerError, "could not render page")
+		}
+		u := user(c)
+		t.Funcs(template.FuncMap{"user": func() string { return u }})
+	}
 	var buf bytes.Buffer
-	if err := s.pages[page].ExecuteTemplate(&buf, name, data); err != nil {
+	if err := t.ExecuteTemplate(&buf, name, data); err != nil {
 		slog.Error("render", "page", page, "template", name, "err", err)
 		return c.String(http.StatusInternalServerError, "could not render page")
 	}
@@ -168,7 +222,7 @@ func (s *Server) addInstance(c *echo.Context) error {
 	}
 	port, err := validateInstance(f)
 	if err == nil {
-		_, err = s.store.AddInstance(c.Request().Context(), f.Name, f.APIAddr, port)
+		_, err = s.store.AddInstance(c.Request().Context(), user(c), f.Name, f.APIAddr, port)
 	}
 	if err != nil {
 		f.Error = err.Error()
@@ -310,11 +364,27 @@ func (s *Server) deleteInstance(c *echo.Context) error {
 	if err != nil {
 		return c.String(http.StatusNotFound, "no such instance")
 	}
-	if err := s.store.DeleteInstance(c.Request().Context(), id); err != nil && !errors.Is(err, store.ErrNotFound) {
+	if err := s.store.DeleteInstance(c.Request().Context(), user(c), id); err != nil && !errors.Is(err, store.ErrNotFound) {
 		return err
 	}
 	s.fleet.PollSoon()
 	return c.Redirect(http.StatusSeeOther, "/")
+}
+
+// auditLimit is how many changes the audit page lists.
+const auditLimit = 200
+
+type auditView struct {
+	Entries []store.AuditEntry
+	Limit   int
+}
+
+func (s *Server) audit(c *echo.Context) error {
+	es, err := s.store.Audit(c.Request().Context(), auditLimit)
+	if err != nil {
+		return err
+	}
+	return s.render(c, http.StatusOK, "audit", "layout", auditView{Entries: es, Limit: auditLimit})
 }
 
 // assetVersion changes whenever the static files do, so a browser that
@@ -332,6 +402,8 @@ var assetVersion = func() string {
 }()
 
 var funcs = template.FuncMap{
+	// user is who is signed in; render replaces it per request.
+	"user":  func() string { return "" },
 	"asset": func() string { return assetVersion },
 	"bytes": func(b uint64) string {
 		const unit = 1024

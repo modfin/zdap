@@ -35,6 +35,9 @@ type Instance struct {
 	ReplicationPort int
 	Mode            Mode
 	CreatedAt       time.Time
+	// AddedBy is who added the instance; empty for one added before the
+	// controller recorded it.
+	AddedBy string
 }
 
 // Host is the host part of APIAddr.
@@ -133,6 +136,17 @@ var migrations = []string{
 	);
 	CREATE INDEX config_versions_by_path ON config_versions (instance_id, path, id);
 	CREATE INDEX config_versions_by_resource ON config_versions (resource, id)`,
+
+	// 5: who changed what. The audit log outlives what it is about, so it
+	// names an instance rather than referencing its row.
+	`ALTER TABLE instances ADD COLUMN added_by TEXT NOT NULL DEFAULT '';
+	CREATE TABLE audit (
+		id     INTEGER PRIMARY KEY,
+		at     TEXT    NOT NULL,
+		user   TEXT    NOT NULL,
+		action TEXT    NOT NULL,
+		detail TEXT    NOT NULL DEFAULT ''
+	)`,
 }
 
 // Open opens (creating if needed) the database at path and brings its schema
@@ -192,12 +206,12 @@ func (s *Store) migrate(ctx context.Context) error {
 	return nil
 }
 
-const instanceCols = `id, name, api_addr, replication_port, mode, created_at`
+const instanceCols = `id, name, api_addr, replication_port, mode, created_at, added_by`
 
 func scanInstance(row interface{ Scan(...any) error }) (Instance, error) {
 	var i Instance
 	var mode, created string
-	if err := row.Scan(&i.ID, &i.Name, &i.APIAddr, &i.ReplicationPort, &mode, &created); err != nil {
+	if err := row.Scan(&i.ID, &i.Name, &i.APIAddr, &i.ReplicationPort, &mode, &created, &i.AddedBy); err != nil {
 		return i, err
 	}
 	i.Mode = Mode(mode)
@@ -237,12 +251,17 @@ func (s *Store) Instance(ctx context.Context, id int64) (Instance, error) {
 }
 
 // AddInstance adds an instance in monitoring mode, the default, so that adding
-// one never changes anything on it.
-func (s *Store) AddInstance(ctx context.Context, name, apiAddr string, replicationPort int) (Instance, error) {
+// one never changes anything on it. by is who added it, for the audit log.
+func (s *Store) AddInstance(ctx context.Context, by, name, apiAddr string, replicationPort int) (Instance, error) {
 	now := time.Now().UTC()
-	res, err := s.db.ExecContext(ctx,
-		`INSERT INTO instances (name, api_addr, replication_port, mode, created_at) VALUES (?, ?, ?, ?, ?)`,
-		name, apiAddr, replicationPort, string(ModeMonitoring), now.Format(time.RFC3339Nano))
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Instance{}, err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx,
+		`INSERT INTO instances (name, api_addr, replication_port, mode, created_at, added_by) VALUES (?, ?, ?, ?, ?, ?)`,
+		name, apiAddr, replicationPort, string(ModeMonitoring), now.Format(time.RFC3339Nano), by)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE constraint failed") {
 			return Instance{}, fmt.Errorf("instance %s: %w", apiAddr, ErrDuplicate)
@@ -253,17 +272,37 @@ func (s *Store) AddInstance(ctx context.Context, name, apiAddr string, replicati
 	if err != nil {
 		return Instance{}, err
 	}
-	return Instance{ID: id, Name: name, APIAddr: apiAddr, ReplicationPort: replicationPort, Mode: ModeMonitoring, CreatedAt: now}, nil
+	i := Instance{ID: id, Name: name, APIAddr: apiAddr, ReplicationPort: replicationPort, Mode: ModeMonitoring, CreatedAt: now, AddedBy: by}
+	if err := audit(ctx, tx, now, by, ActionAddInstance, i.describe()); err != nil {
+		return Instance{}, err
+	}
+	return i, tx.Commit()
 }
 
-// DeleteInstance forgets an instance. Nothing on the instance changes.
-func (s *Store) DeleteInstance(ctx context.Context, id int64) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM instances WHERE id = ?`, id)
+// DeleteInstance forgets an instance. Nothing on the instance changes. by is
+// who removed it, for the audit log.
+func (s *Store) DeleteInstance(ctx context.Context, by string, id int64) error {
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
+	defer tx.Rollback()
+	i, err := scanInstance(tx.QueryRowContext(ctx, `SELECT `+instanceCols+` FROM instances WHERE id = ?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	}
-	return nil
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM instances WHERE id = ?`, id); err != nil {
+		return err
+	}
+	if err := audit(ctx, tx, time.Now().UTC(), by, ActionRemoveInstance, i.describe()); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (i Instance) describe() string {
+	return fmt.Sprintf("%s (API %s, replication port %d)", i.Name, i.APIAddr, i.ReplicationPort)
 }

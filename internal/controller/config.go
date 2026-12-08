@@ -10,14 +10,25 @@ import (
 	"time"
 
 	"github.com/caarlos0/env/v11"
+	"github.com/modfin/zdap/internal/controller/auth"
 )
 
 // Config is read from the environment.
 type Config struct {
 	// Listen is where the web UI is served. Localhost by default: the
-	// controller has no authentication of its own and is meant to sit behind
-	// cloudflared and epoxy when deployed.
+	// controller has no login of its own and sits behind epoxy, which it
+	// trusts to say who the user is (see Auth).
 	Listen string `env:"CONTROLLER_LISTEN" envDefault:"127.0.0.1:43200"`
+
+	// Auth is how a request proves who sent it: "epoxy", the Epoxy-Token
+	// header that epoxy signs, checked with EpoxyPubKey; or "off", which
+	// lets anyone who reaches Listen in, for local development only.
+	Auth string `env:"CONTROLLER_AUTH" envDefault:"epoxy"`
+	// EpoxyPubKey is epoxy's public key in PEM, the value epoxy has as
+	// JWT_EC_256_PUB. EpoxyPubKeyFile names a file holding it instead; set
+	// one of them.
+	EpoxyPubKey     string `env:"CONTROLLER_EPOXY_PUBKEY"`
+	EpoxyPubKeyFile string `env:"CONTROLLER_EPOXY_PUBKEY_FILE"`
 
 	// DB is the SQLite file holding instances, config versions and history.
 	DB string `env:"CONTROLLER_DB" envDefault:"zdap-controller.db"`
@@ -55,6 +66,34 @@ func LoadConfig() (Config, error) {
 		return c, fmt.Errorf("CONTROLLER_CONFIG_INTERVAL (%s) must be at least CONTROLLER_POLL_INTERVAL (%s)", c.ConfigInterval, c.PollInterval)
 	}
 	return c, nil
+}
+
+// Verifier returns the checker for epoxy's tokens, or nil when auth is off.
+func (c Config) Verifier() (*auth.Verifier, error) {
+	switch c.Auth {
+	case "off":
+		if c.EpoxyPubKey != "" || c.EpoxyPubKeyFile != "" {
+			return nil, fmt.Errorf("CONTROLLER_AUTH is off but an epoxy public key is set: turn auth on, or unset the key")
+		}
+		return nil, nil
+	case "epoxy":
+	default:
+		return nil, fmt.Errorf("CONTROLLER_AUTH must be epoxy or off, got %q", c.Auth)
+	}
+	pem := []byte(c.EpoxyPubKey)
+	switch {
+	case c.EpoxyPubKey != "" && c.EpoxyPubKeyFile != "":
+		return nil, fmt.Errorf("set CONTROLLER_EPOXY_PUBKEY or CONTROLLER_EPOXY_PUBKEY_FILE, not both")
+	case c.EpoxyPubKeyFile != "":
+		b, err := os.ReadFile(c.EpoxyPubKeyFile)
+		if err != nil {
+			return nil, fmt.Errorf("could not read epoxy public key: %w", err)
+		}
+		pem = b
+	case c.EpoxyPubKey == "":
+		return nil, fmt.Errorf("CONTROLLER_AUTH is epoxy, so set CONTROLLER_EPOXY_PUBKEY or CONTROLLER_EPOXY_PUBKEY_FILE to epoxy's public key (or CONTROLLER_AUTH=off for local development)")
+	}
+	return auth.NewVerifier(pem)
 }
 
 // ClientTLS returns the TLS config for dialling zdapd's mTLS server, or nil

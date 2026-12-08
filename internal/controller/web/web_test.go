@@ -41,7 +41,7 @@ func snapshot() *fleet.Snapshot {
 
 func render(t *testing.T, page, name string, data any) string {
 	t.Helper()
-	s, err := New(nil, nil)
+	s, err := New(nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

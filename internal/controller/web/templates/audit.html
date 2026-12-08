@@ -1,0 +1,20 @@
+{{define "title"}}Audit{{end}}
+
+{{define "content"}}
+<div class="head">
+  <div>
+    <h1>Audit</h1>
+    <p class="sub">Changes made through the controller, newest first: the latest {{.Limit}}.</p>
+  </div>
+</div>
+<table class="grid">
+  <thead><tr><th>When</th><th>Who</th><th>What</th><th></th></tr></thead>
+  <tbody>
+  {{range .Entries}}
+    <tr><td>{{ts .At}}</td><td>{{.User}}</td><td>{{.Action}}</td><td>{{.Detail}}</td></tr>
+  {{else}}
+    <tr><td colspan="4" class="empty">Nothing changed yet.</td></tr>
+  {{end}}
+  </tbody>
+</table>
+{{end}}

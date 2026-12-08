@@ -40,7 +40,7 @@ func failedJob() (jobs.Job, jobs.Log) {
 func Test_SaveJob_roundTrip(t *testing.T) {
 	ctx := context.Background()
 	s := open(t, filepath.Join(t.TempDir(), "c.db"))
-	i, err := s.AddInstance(ctx, "zdapd-1", "127.0.0.1:43211", 43220)
+	i, err := s.AddInstance(ctx, "someone@example.com", "zdapd-1", "127.0.0.1:43211", 43220)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func Test_SaveJob_roundTrip(t *testing.T) {
 	if done, _ := s.StoredFinished(ctx, i.ID); !done["j1"] {
 		t.Error("a stored finished job is not reported as stored")
 	}
-	if err := s.DeleteInstance(ctx, i.ID); err != nil {
+	if err := s.DeleteInstance(ctx, "someone@example.com", i.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.JobLog(ctx, i.ID, "j1", 0); err != ErrNotFound {

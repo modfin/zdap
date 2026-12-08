@@ -44,6 +44,13 @@ func serve(c *cli.Context) error {
 	if err != nil {
 		return err
 	}
+	verifier, err := cfg.Verifier()
+	if err != nil {
+		return err
+	}
+	if verifier == nil {
+		slog.Warn("CONTROLLER_AUTH=off: ANYONE WHO CAN REACH " + cfg.Listen + " CAN USE THE CONTROLLER. For local development only.")
+	}
 	if tlsCfg == nil {
 		slog.Warn("no controller certificate (CONTROLLER_TLS_*): jobs on zdapd's mTLS server will not be shown")
 	}
@@ -58,7 +65,7 @@ func serve(c *cli.Context) error {
 	defer st.Close()
 
 	fl := fleet.New(st, cfg.PollInterval, cfg.ConfigInterval, cfg.User, tlsCfg)
-	ui, err := web.New(st, fl)
+	ui, err := web.New(st, fl, verifier)
 	if err != nil {
 		return err
 	}

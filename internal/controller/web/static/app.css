@@ -131,3 +131,5 @@ details.file summary { padding: 6px 10px; cursor: pointer; }
 .flowbad { display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 4px; font-weight: 700;
            color: #fff; background: var(--bad); cursor: help; }
 .matrix tr.problems td:first-child { box-shadow: inset 3px 0 var(--bad); }
+.bar .user { margin-left: auto; color: var(--muted); font-size: 12px; }
+.bar .user.authoff { color: var(--bad); font-weight: 600; }

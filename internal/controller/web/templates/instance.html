@@ -4,7 +4,7 @@
 <div class="head">
   <div>
     <h1>{{.Instance.Name}}</h1>
-    <p class="sub">API {{.Instance.APIAddr}} · replication {{.Instance.ReplicationAddr}} · added {{ts .Instance.CreatedAt}}</p>
+    <p class="sub">API {{.Instance.APIAddr}} · replication {{.Instance.ReplicationAddr}} · added {{ts .Instance.CreatedAt}}{{with .Instance.AddedBy}} by {{.}}{{end}}</p>
   </div>
   <form method="post" action="/instances/{{.Instance.ID}}/delete" onsubmit="return confirm('Remove {{.Instance.Name}} from the controller? Nothing on the instance changes.')">
     <button type="submit" class="quiet">Remove from controller</button>

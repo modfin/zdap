@@ -16,7 +16,7 @@ func fset(path, content string) fileset.Set {
 func Test_RecordConfig_versions(t *testing.T) {
 	ctx := context.Background()
 	s := open(t, filepath.Join(t.TempDir(), "c.db"))
-	i, _ := s.AddInstance(ctx, "zdapd-1", "127.0.0.1:43211", 43220)
+	i, _ := s.AddInstance(ctx, "someone@example.com", "zdapd-1", "127.0.0.1:43211", 43220)
 	key := func(st fileset.Set) string { return "key-" + string(st.Files[0].Content) }
 	t0 := time.Now()
 

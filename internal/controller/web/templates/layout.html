@@ -10,7 +10,8 @@
 <body>
 <header class="bar">
   <a class="brand" href="/">zdap-controller</a>
-  <nav><a href="/">Instances</a> <a href="/resources">Resources</a></nav>
+  <nav><a href="/">Instances</a> <a href="/resources">Resources</a> <a href="/audit">Audit</a></nav>
+  {{with user}}<span class="user{{if eq . "(auth off)"}} authoff{{end}}">{{.}}</span>{{end}}
 </header>
 <main>
 {{template "content" .}}
