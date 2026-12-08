@@ -72,6 +72,16 @@ func (t *Tracker) SetDataset(name string) {
 	t.e.job.Dataset = name
 }
 
+// SetSize records the size of the base the job built.
+func (t *Tracker) SetSize(n int64) {
+	if t == nil {
+		return
+	}
+	t.r.mu.Lock()
+	defer t.r.mu.Unlock()
+	t.e.job.Size = n
+}
+
 // Report records a send's progress. It has the shape replication.PushAll
 // takes.
 func (t *Tracker) Report(p replication.Progress) {

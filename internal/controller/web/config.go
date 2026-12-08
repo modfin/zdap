@@ -272,6 +272,14 @@ type resourceView struct {
 	Variants []*variant
 	Missing  []store.Instance
 	History  []historyRow
+	// Builds and Transfers are the resource's jobs across the fleet, newest
+	// first.
+	Builds    []buildRow
+	Transfers []transferRow
+	// BuildStages are the stage columns of Builds, in order.
+	BuildStages []string
+	// JobsErr is why the jobs could not be read.
+	JobsErr string
 }
 
 type historyRow struct {
@@ -317,6 +325,12 @@ func (s *Server) resource(c *echo.Context) error {
 	}
 	for _, h := range hist {
 		v.History = append(v.History, historyRow{Version: h, Instance: insts[h.InstanceID], Letter: letters[h.BaseKey]})
+	}
+	v.BuildStages = buildStages
+	if stored, err := s.store.ResourceJobs(c.Request().Context(), name, resourceJobLimit); err != nil {
+		v.JobsErr = err.Error()
+	} else {
+		v.Builds, v.Transfers = resourceHistory(name, stored, snaps, insts, time.Now())
 	}
 	return s.render(c, http.StatusOK, "resource", "layout", v)
 }

@@ -147,6 +147,10 @@ var migrations = []string{
 		action TEXT    NOT NULL,
 		detail TEXT    NOT NULL DEFAULT ''
 	)`,
+
+	// 6: the size of the base a build made. 0 for builds before zdapd
+	// reported it.
+	`ALTER TABLE jobs ADD COLUMN size INTEGER NOT NULL DEFAULT 0`,
 }
 
 // Open opens (creating if needed) the database at path and brings its schema

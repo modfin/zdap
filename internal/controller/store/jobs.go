@@ -12,7 +12,7 @@ import (
 	"github.com/modfin/zdap/internal/replication"
 )
 
-const jobCols = `job_id, kind, resource, trigger, state, started, finished, error, dataset, last_line, stages, progress, log_total, error_line, error_seq`
+const jobCols = `job_id, kind, resource, trigger, state, started, finished, error, dataset, last_line, stages, progress, log_total, error_line, error_seq, size`
 
 func scanJob(row interface{ Scan(...any) error }) (jobs.Job, error) {
 	var j jobs.Job
@@ -20,7 +20,7 @@ func scanJob(row interface{ Scan(...any) error }) (jobs.Job, error) {
 	var finished sql.NullString
 	var stages, progress string
 	if err := row.Scan(&j.ID, &j.Kind, &j.Resource, &j.Trigger, &j.State, &started, &finished, &j.Error,
-		&j.Dataset, &j.LastLine, &stages, &progress, &j.LogLines, &j.ErrorLine, &j.ErrorSeq); err != nil {
+		&j.Dataset, &j.LastLine, &stages, &progress, &j.LogLines, &j.ErrorLine, &j.ErrorSeq, &j.Size); err != nil {
 		return j, err
 	}
 	var err error
@@ -88,16 +88,16 @@ func (s *Store) SaveJob(ctx context.Context, instanceID int64, j jobs.Job, log j
 	}
 	defer tx.Rollback()
 	_, err = tx.ExecContext(ctx, `INSERT INTO jobs (instance_id, `+jobCols+`, log_dropped)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (instance_id, job_id) DO UPDATE SET
 			kind = excluded.kind, resource = excluded.resource, trigger = excluded.trigger,
 			state = excluded.state, started = excluded.started, finished = excluded.finished,
 			error = excluded.error, dataset = excluded.dataset, last_line = excluded.last_line,
 			stages = excluded.stages, progress = excluded.progress,
 			log_total = excluded.log_total, log_dropped = excluded.log_dropped,
-			error_line = excluded.error_line, error_seq = excluded.error_seq`,
+			error_line = excluded.error_line, error_seq = excluded.error_seq, size = excluded.size`,
 		instanceID, j.ID, j.Kind, j.Resource, j.Trigger, j.State, ts(j.Started), finished, j.Error,
-		j.Dataset, j.LastLine, string(stages), string(progress), log.Total, j.ErrorLine, j.ErrorSeq, log.Dropped)
+		j.Dataset, j.LastLine, string(stages), string(progress), log.Total, j.ErrorLine, j.ErrorSeq, j.Size, log.Dropped)
 	if err != nil {
 		return err
 	}
@@ -134,6 +134,40 @@ func (s *Store) Jobs(ctx context.Context, instanceID int64, limit int) ([]jobs.J
 	}
 	return out, rows.Err()
 }
+
+// InstanceJob is a stored job and the instance it ran on.
+type InstanceJob struct {
+	InstanceID int64
+	jobs.Job
+}
+
+// ResourceJobs returns a resource's stored jobs on every instance, newest
+// first: its builds, sends and receives, for its history.
+func (s *Store) ResourceJobs(ctx context.Context, resource string, limit int) ([]InstanceJob, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT instance_id, `+jobCols+` FROM jobs WHERE resource = ? ORDER BY started DESC LIMIT ?`, resource, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []InstanceJob
+	for rows.Next() {
+		var id int64
+		j, err := scanJob(prefixed{rows, &id})
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, InstanceJob{InstanceID: id, Job: j})
+	}
+	return out, rows.Err()
+}
+
+// prefixed scans a leading column into id, then the rest as row would.
+type prefixed struct {
+	row interface{ Scan(...any) error }
+	id  *int64
+}
+
+func (p prefixed) Scan(dest ...any) error { return p.row.Scan(append([]any{p.id}, dest...)...) }
 
 // Job returns one stored job.
 func (s *Store) Job(ctx context.Context, instanceID int64, jobID string) (jobs.Job, error) {

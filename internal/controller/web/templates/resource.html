@@ -29,6 +29,53 @@
 </table>
 </div>
 
+<h2>Builds</h2>
+{{with .JobsErr}}<p class="error">Could not read the history: {{.}}</p>{{end}}
+<div class="scroll">
+<table class="grid">
+  <thead><tr><th>Started</th><th>Instance</th><th>State</th>{{range .BuildStages}}<th class="num">{{.}}</th>{{end}}<th class="num" title="queued for the download slot and the node's restore lock">waited</th><th class="num">total</th><th class="num">size</th></tr></thead>
+  <tbody>
+  {{$stages := .BuildStages}}
+  {{range .Builds}}{{$b := .}}
+  <tr>
+    <td><a href="/instances/{{.Instance.ID}}/jobs/{{.Job.ID}}">{{ts .Job.Started}}</a><div class="sub">{{.Job.Trigger}}</div></td>
+    <td>{{.Instance.Name}}</td>
+    <td>{{template "jobstate" .Job}}</td>
+    {{range $stages}}<td class="num">{{since (index $b.Stages .)}}</td>{{end}}
+    <td class="num sub">{{since .Waited}}</td>
+    <td class="num"><b>{{since .Total}}</b></td>
+    <td class="num">{{if .Job.Size}}{{bytes (u .Job.Size)}}{{end}}</td>
+  </tr>
+  {{else}}
+  <tr><td colspan="{{len .BuildStages | inc | inc | inc | inc | inc | inc}}" class="empty">No builds recorded.</td></tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+
+<h2>Transfers</h2>
+<div class="scroll">
+<table class="grid">
+  <thead><tr><th>Started</th><th>From</th><th>To</th><th>Base</th><th>State</th><th class="num">bytes</th><th class="num">rate</th><th class="num">took</th></tr></thead>
+  <tbody>
+  {{range .Transfers}}
+  <tr>
+    <td><a href="/instances/{{.Instance.ID}}/jobs/{{.Job.ID}}">{{ts .Job.Started}}</a><div class="sub">{{if .Received}}received{{else}}sent, {{.Job.Kind}}{{end}}</div></td>
+    <td>{{.From}}</td>
+    <td>{{.To}}</td>
+    <td class="mono sub">{{.Job.Dataset}}</td>
+    <td>{{template "jobstate" .Job}}</td>
+    <td class="num">{{bytes (u .Sent)}}{{if gt .Total 0}}<div class="sub">of {{bytes (u .Total)}}</div>{{end}}</td>
+    <td class="num">{{bytes (u .Rate)}}/s</td>
+    <td class="num">{{since .Took}}</td>
+  </tr>
+  {{else}}
+  <tr><td colspan="8" class="empty">No sends or receives recorded.</td></tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+
 {{range .Variants}}
 <h2><span class="var v{{.Letter}}">{{.Letter}}</span> {{if eq .Letter "?"}}Incomplete configuration{{else}}Variant {{.Letter}}{{end}}
   <span class="sub">{{range $i, $m := .Members}}{{if $i}}, {{end}}{{$m.Instance.Name}}{{end}} · base {{key .BaseKey}}</span></h2>

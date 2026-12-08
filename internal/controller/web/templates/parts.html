@@ -27,3 +27,7 @@
 {{/* transfers is a running job's bases in flight: what a send has sent to each
 peer, or what a receive has taken in. */}}
 {{define "transfers"}}{{$recv := eq .Kind "receive"}}{{range $peer, $p := .Progress}}<div class="sub mono">{{if $recv}}← {{$peer}} · {{bytes (u $p.Sent)}} received{{else}}→ {{$peer}} · {{bytes (u $p.Sent)}}{{if gt $p.Total 0}} of {{bytes (u $p.Total)}}{{end}}{{end}} · {{bytes (u $p.Rate)}}/s</div>{{end}}{{end}}
+
+{{/* jobstate is a job's state, flagging a done job whose scripts wrote errors
+and giving a failed one's error on hover. */}}
+{{define "jobstate"}}<span class="state {{.State}}"{{with .Error}} title="{{.}}"{{end}}>{{.State}}</span>{{if and (eq .State "done") .ErrorLine}} <span class="state witherrors" title="Exited 0, but wrote errors to stderr">with errors</span>{{end}}{{end}}

@@ -106,3 +106,35 @@ func Test_migration3_backfillsErrorLine(t *testing.T) {
 		t.Errorf("backfilled %q at %d", got.ErrorLine, got.ErrorSeq)
 	}
 }
+
+func Test_ResourceJobs_acrossInstancesWithSize(t *testing.T) {
+	s := open(t, filepath.Join(t.TempDir(), "c.db"))
+	ctx := context.Background()
+	a, _ := s.AddInstance(ctx, "dev@example.com", "zdapd-1", "127.0.0.1:43211", 43220)
+	b, _ := s.AddInstance(ctx, "dev@example.com", "zdapd-2", "127.0.0.1:43212", 43221)
+	older, log := failedJob()
+	newer := older
+	newer.ID, newer.State, newer.Error, newer.Size = "j2", jobs.Done, "", 10804248
+	newer.Started = older.Started.Add(time.Second)
+	other := older
+	other.ID, other.Resource = "j3", "postgres-shop"
+	for _, x := range []struct {
+		inst int64
+		j    jobs.Job
+	}{{a.ID, older}, {b.ID, newer}, {a.ID, other}} {
+		if err := s.SaveJob(ctx, x.inst, x.j, log); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.ResourceJobs(ctx, "postgres-jamboree", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].ID != "j2" || got[0].InstanceID != b.ID || got[0].Size != 10804248 ||
+		got[1].ID != "j1" || got[1].InstanceID != a.ID || got[1].Size != 0 {
+		t.Errorf("got %+v, want j2 on zdapd-2 with its size, then j1 on zdapd-1", got)
+	}
+	if got, _ := s.ResourceJobs(ctx, "postgres-jamboree", 1); len(got) != 1 {
+		t.Errorf("limit 1 gave %d", len(got))
+	}
+}

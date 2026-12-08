@@ -456,6 +456,7 @@ var funcs = template.FuncMap{
 		}
 		return duration(end.Sub(a))
 	},
+	"since": since,
 	"short": func(id string) string {
 		if len(id) > 8 {
 			return id[:8]
@@ -492,6 +493,24 @@ var funcs = template.FuncMap{
 	"progress": func(p replication.Progress) int {
 		return int(p.Percent())
 	},
+}
+
+// since formats a stage's or a job's duration to the second below an hour,
+// finer than duration: a history is read to compare one build with another.
+// "" for none, so an empty cell stays empty.
+func since(d time.Duration) string {
+	switch {
+	case d <= 0:
+		return ""
+	case d < time.Second:
+		return "<1s"
+	case d < time.Minute:
+		return fmt.Sprintf("%ds", int(d.Seconds()))
+	case d < time.Hour:
+		return fmt.Sprintf("%dm %02ds", int(d.Minutes()), int(d.Seconds())%60)
+	default:
+		return fmt.Sprintf("%dh %02dm", int(d.Hours()), int(d.Minutes())%60)
+	}
 }
 
 func duration(d time.Duration) string {

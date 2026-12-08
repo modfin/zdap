@@ -216,6 +216,13 @@ func CreateBaseAndSnap(ctx context.Context, resourcePath string, r internal.Reso
 	if err != nil {
 		return "", err
 	}
+	// Not a reason to fail the build: the base is done, only the figure is
+	// missing.
+	if size, err := z.Size(ctx, name); err != nil {
+		say(ctx, "%v", err)
+	} else {
+		job.SetSize(size)
+	}
 	if snapCompletedCallback != nil {
 		snapCompletedCallback()
 	}

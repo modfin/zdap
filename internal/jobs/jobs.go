@@ -63,6 +63,9 @@ type Job struct {
 
 	// Dataset is the base the job built or sent, once it is known.
 	Dataset string `json:"dataset,omitempty"`
+	// Size is the base's size in bytes, for a build once it has its
+	// snapshot: what a copy of it takes on each node that keeps one.
+	Size int64 `json:"size,omitempty"`
 
 	Stages []Stage `json:"stages,omitempty"`
 
