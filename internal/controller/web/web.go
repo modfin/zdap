@@ -315,6 +315,8 @@ type jobView struct {
 	Log  jobs.Log
 	// LogErr is why the log could not be read.
 	LogErr string
+	// LogPruned says retention has removed the log; the job is still kept.
+	LogPruned bool
 }
 
 func (s *Server) jobView(c *echo.Context, withLog bool) (jobView, error) {
@@ -329,7 +331,11 @@ func (s *Server) jobView(c *echo.Context, withLog bool) (jobView, error) {
 	}
 	v := jobView{Instance: snap.Instance, Job: j, Live: live}
 	if withLog {
-		if v.Log, err = s.fleet.JobLog(ctx, snap.Instance, j.ID, 0, live); err != nil {
+		v.Log, err = s.fleet.JobLog(ctx, snap.Instance, j.ID, 0, live)
+		switch {
+		case errors.Is(err, store.ErrLogPruned):
+			v.LogPruned = true
+		case err != nil:
 			v.LogErr = err.Error()
 		}
 	}

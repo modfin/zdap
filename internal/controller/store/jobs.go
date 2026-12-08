@@ -178,16 +178,25 @@ func (s *Store) Job(ctx context.Context, instanceID int64, jobID string) (jobs.J
 	return j, err
 }
 
-// JobLog returns a stored job's log lines after sequence number after.
+// ErrLogPruned is a stored job whose log retention has removed.
+var ErrLogPruned = errors.New("log removed by retention")
+
+// JobLog returns a stored job's log lines after sequence number after. For a
+// job whose log has been pruned it returns ErrLogPruned, with the log's total.
 func (s *Store) JobLog(ctx context.Context, instanceID int64, jobID string, after int) (jobs.Log, error) {
 	var out jobs.Log
-	err := s.db.QueryRowContext(ctx, `SELECT log_total, log_dropped FROM jobs WHERE instance_id = ? AND job_id = ?`, instanceID, jobID).
-		Scan(&out.Total, &out.Dropped)
+	var pruned sql.NullString
+	err := s.db.QueryRowContext(ctx, `SELECT log_total, log_dropped, log_pruned FROM jobs WHERE instance_id = ? AND job_id = ?`, instanceID, jobID).
+		Scan(&out.Total, &out.Dropped, &pruned)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, ErrNotFound
 	}
 	if err != nil {
 		return out, err
+	}
+	if pruned.Valid {
+		out.Lines = []jobs.Line{}
+		return out, ErrLogPruned
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT seq, t, stream, script, text FROM job_log
 		WHERE instance_id = ? AND job_id = ? AND seq > ? ORDER BY seq`, instanceID, jobID, after)
@@ -208,4 +217,47 @@ func (s *Store) JobLog(ctx context.Context, instanceID int64, jobID string, afte
 		out.Lines = append(out.Lines, l)
 	}
 	return out, rows.Err()
+}
+
+// Pruned is what a prune removed.
+type Pruned struct {
+	Logs     int64 // jobs whose log was removed
+	LogLines int64
+	Jobs     int64 // jobs removed, with whatever log they still had
+}
+
+// PruneJobs removes the logs of jobs that finished before logsBefore, and the
+// jobs themselves that finished before jobsBefore. A zero time keeps that
+// part. Running jobs are never stored, so never pruned.
+func (s *Store) PruneJobs(ctx context.Context, logsBefore, jobsBefore time.Time) (Pruned, error) {
+	var p Pruned
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return p, err
+	}
+	defer tx.Rollback()
+	if !jobsBefore.IsZero() {
+		// job_log goes with its job, by the foreign key.
+		res, err := tx.ExecContext(ctx, `DELETE FROM jobs WHERE finished IS NOT NULL AND finished < ?`, ts(jobsBefore))
+		if err != nil {
+			return p, err
+		}
+		p.Jobs, _ = res.RowsAffected()
+	}
+	if !logsBefore.IsZero() {
+		cut := ts(logsBefore)
+		res, err := tx.ExecContext(ctx, `DELETE FROM job_log WHERE (instance_id, job_id) IN
+			(SELECT instance_id, job_id FROM jobs WHERE finished IS NOT NULL AND finished < ? AND log_pruned IS NULL)`, cut)
+		if err != nil {
+			return p, err
+		}
+		p.LogLines, _ = res.RowsAffected()
+		res, err = tx.ExecContext(ctx, `UPDATE jobs SET log_pruned = ? WHERE finished IS NOT NULL AND finished < ? AND log_pruned IS NULL`,
+			ts(time.Now()), cut)
+		if err != nil {
+			return p, err
+		}
+		p.Logs, _ = res.RowsAffected()
+	}
+	return p, tx.Commit()
 }

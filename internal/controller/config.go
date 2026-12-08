@@ -41,6 +41,12 @@ type Config struct {
 	// resource's files.
 	ConfigInterval time.Duration `env:"CONTROLLER_CONFIG_INTERVAL" envDefault:"1m"`
 
+	// LogRetentionDays is how long a finished job's log is kept, and
+	// JobRetentionDays how long the job itself: its stages, size and state,
+	// which the timing history is made of. 0 keeps them for good.
+	LogRetentionDays int `env:"CONTROLLER_LOG_RETENTION_DAYS" envDefault:"90"`
+	JobRetentionDays int `env:"CONTROLLER_JOB_RETENTION_DAYS" envDefault:"730"`
+
 	// User is sent as the auth header to zdapd's developer API, which only
 	// uses it to tell owners apart.
 	User string `env:"CONTROLLER_USER" envDefault:"zdap-controller"`
@@ -61,6 +67,12 @@ func LoadConfig() (Config, error) {
 	}
 	if c.PollInterval < time.Second {
 		return c, fmt.Errorf("CONTROLLER_POLL_INTERVAL must be at least 1s, got %s", c.PollInterval)
+	}
+	if c.LogRetentionDays < 0 || c.JobRetentionDays < 0 {
+		return c, fmt.Errorf("CONTROLLER_LOG_RETENTION_DAYS and CONTROLLER_JOB_RETENTION_DAYS must be 0 (keep for good) or more")
+	}
+	if c.JobRetentionDays > 0 && (c.LogRetentionDays == 0 || c.LogRetentionDays > c.JobRetentionDays) {
+		return c, fmt.Errorf("CONTROLLER_LOG_RETENTION_DAYS (%d) must not outlast CONTROLLER_JOB_RETENTION_DAYS (%d): a job's log goes with it", c.LogRetentionDays, c.JobRetentionDays)
 	}
 	if c.ConfigInterval < c.PollInterval {
 		return c, fmt.Errorf("CONTROLLER_CONFIG_INTERVAL (%s) must be at least CONTROLLER_POLL_INTERVAL (%s)", c.ConfigInterval, c.PollInterval)

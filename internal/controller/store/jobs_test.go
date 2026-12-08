@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -136,5 +137,66 @@ func Test_ResourceJobs_acrossInstancesWithSize(t *testing.T) {
 	}
 	if got, _ := s.ResourceJobs(ctx, "postgres-jamboree", 1); len(got) != 1 {
 		t.Errorf("limit 1 gave %d", len(got))
+	}
+}
+
+func Test_PruneJobs_logsFirstThenJobs(t *testing.T) {
+	s := open(t, filepath.Join(t.TempDir(), "c.db"))
+	ctx := context.Background()
+	i, _ := s.AddInstance(ctx, "dev@example.com", "zdapd-1", "127.0.0.1:43211", 43220)
+	now := time.Now()
+	base, log := failedJob()
+	save := func(id string, finishedDaysAgo int) {
+		j := base
+		j.ID = id
+		j.Started = now.AddDate(0, 0, -finishedDaysAgo).Add(-time.Minute)
+		if finishedDaysAgo >= 0 {
+			f := now.AddDate(0, 0, -finishedDaysAgo)
+			j.Finished = &f
+		} else {
+			j.State, j.Finished = jobs.Running, nil
+		}
+		if err := s.SaveJob(ctx, i.ID, j, log); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save("ancient", 200)
+	save("old", 100)
+	save("recent", 10)
+	save("running", -1)
+
+	// Zero times keep everything.
+	if p, err := s.PruneJobs(ctx, time.Time{}, time.Time{}); err != nil || p != (Pruned{}) {
+		t.Fatalf("no-op prune: %+v, %v", p, err)
+	}
+	p, err := s.PruneJobs(ctx, now.AddDate(0, 0, -30), now.AddDate(0, 0, -150))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Jobs != 1 || p.Logs != 1 || p.LogLines != 3 {
+		t.Errorf("pruned %+v, want ancient removed and old's 3 log lines", p)
+	}
+	if _, err := s.Job(ctx, i.ID, "ancient"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("ancient: %v, want it gone", err)
+	}
+	var lines int
+	_ = s.db.QueryRow(`SELECT count(*) FROM job_log WHERE job_id = 'ancient'`).Scan(&lines)
+	if lines != 0 {
+		t.Errorf("ancient left %d log lines", lines)
+	}
+	if j, err := s.Job(ctx, i.ID, "old"); err != nil || j.ErrorLine == "" || len(j.Stages) == 0 {
+		t.Errorf("old: %+v, %v: the job stays with its summary", j, err)
+	}
+	if l, err := s.JobLog(ctx, i.ID, "old", 0); !errors.Is(err, ErrLogPruned) || l.Total != 3 || len(l.Lines) != 0 {
+		t.Errorf("old log: %+v, %v: want pruned, its total kept", l, err)
+	}
+	for _, id := range []string{"recent", "running"} {
+		if l, err := s.JobLog(ctx, i.ID, id, 0); err != nil || len(l.Lines) != 3 {
+			t.Errorf("%s log: %d lines, %v: want it untouched", id, len(l.Lines), err)
+		}
+	}
+	// Once done, a prune finds nothing more.
+	if p, err := s.PruneJobs(ctx, now.AddDate(0, 0, -30), now.AddDate(0, 0, -150)); err != nil || p != (Pruned{}) {
+		t.Errorf("second prune: %+v, %v", p, err)
 	}
 }

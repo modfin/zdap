@@ -63,6 +63,7 @@
 
 {{define "log"}}
 {{with .LogErr}}<p class="error">Could not read the log: {{.}}</p>{{end}}
+{{if .LogPruned}}<p class="empty">This job's log ({{.Log.Total}} lines) was removed by the controller's log retention. The job's stages and result are kept.</p>{{end}}
 <table class="loglines">
 {{$lines := .Log.Lines}}{{$dropped := .Log.Dropped}}{{$prev := 0}}
 {{range $lines}}

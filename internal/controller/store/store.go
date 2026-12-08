@@ -151,6 +151,12 @@ var migrations = []string{
 	// 6: the size of the base a build made. 0 for builds before zdapd
 	// reported it.
 	`ALTER TABLE jobs ADD COLUMN size INTEGER NOT NULL DEFAULT 0`,
+
+	// 7: when a job's log was removed by retention; the job itself stays
+	// longer, for the history. By finished time, which is what retention
+	// goes by.
+	`ALTER TABLE jobs ADD COLUMN log_pruned TEXT;
+	CREATE INDEX jobs_by_finished ON jobs (finished)`,
 }
 
 // Open opens (creating if needed) the database at path and brings its schema

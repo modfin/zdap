@@ -4,11 +4,13 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/modfin/zdap/internal/controller"
 	"github.com/modfin/zdap/internal/controller/fleet"
@@ -71,5 +73,40 @@ func serve(c *cli.Context) error {
 	}
 
 	go fl.Run(ctx)
+	go prune(ctx, st, cfg.LogRetentionDays, cfg.JobRetentionDays)
 	return ui.Serve(ctx, cfg.Listen)
+}
+
+// prune removes old job logs and jobs once a day, starting a minute after
+// startup so that a restart loop does not prune on every start.
+func prune(ctx context.Context, st *store.Store, logDays, jobDays int) {
+	if logDays == 0 && jobDays == 0 {
+		slog.Info("job retention is off: logs and jobs are kept for good")
+		return
+	}
+	cutoff := func(days int, now time.Time) time.Time {
+		if days == 0 {
+			return time.Time{}
+		}
+		return now.AddDate(0, 0, -days)
+	}
+	wait := time.Minute
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		wait = 24 * time.Hour
+		now := time.Now()
+		p, err := st.PruneJobs(ctx, cutoff(logDays, now), cutoff(jobDays, now))
+		if err != nil {
+			slog.Error("pruning job history", "err", err)
+			continue
+		}
+		if p.Logs > 0 || p.Jobs > 0 {
+			slog.Info("pruned job history", "logs", p.Logs, "log_lines", p.LogLines, "jobs", p.Jobs,
+				"log_retention_days", logDays, "job_retention_days", jobDays)
+		}
+	}
 }

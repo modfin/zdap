@@ -161,3 +161,14 @@ func Test_job_receive(t *testing.T) {
 	out = render(t, "instance", "live", instanceView{Snapshot: snapshot(), History: []fleet.Job{receiving()}})
 	wantIn(t, out, "receive from zdapd-2 (10.0.0.2)")
 }
+
+func Test_job_prunedLog(t *testing.T) {
+	f := time.Now()
+	j := running()
+	j.State, j.Finished = jobs.Done, &f
+	out := render(t, "job", "layout", jobView{Instance: snapshot().Instance, Job: j, Log: jobs.Log{Total: 2500}, LogPruned: true})
+	wantIn(t, out, "This job's log (2500 lines) was removed by the controller's log retention.")
+	if strings.Contains(out, "Could not read the log") {
+		t.Error("a pruned log is shown as an error")
+	}
+}
