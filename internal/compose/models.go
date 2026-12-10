@@ -76,7 +76,7 @@ type Container struct {
 	CPU             int                  `yaml:",omitempty"` // out of 1024
 	DNS             []string             `yaml:",omitempty"`
 	Domain          []string             `yaml:",omitempty"`
-	Entrypoint      string               `yaml:",omitempty"`
+	Entrypoint      interface{}          `yaml:",omitempty"` // string or []string
 	EnvFile         interface{}          `yaml:"env_file,omitempty"`
 	Environment     interface{}          `yaml:",omitempty"` // []string or map[string]string
 	Essential       *bool                `yaml:",omitempty"`
