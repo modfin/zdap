@@ -1,0 +1,26 @@
+FROM --platform=$BUILDPLATFORM golang:1.27.1-alpine3.24 AS golang
+WORKDIR /src
+RUN --mount=type=cache,target=/go/pkg/mod/ \
+--mount=type=bind,source=go.sum,target=go.sum \
+--mount=type=bind,source=go.mod,target=go.mod \
+go mod download -x
+
+FROM golang AS builder
+ARG TARGETOS
+ARG TARGETARCH
+ARG GO_LDFLAGS="-s -w"
+# timetzdata embeds the zone database, so TZ works in a scratch image: the UI
+# shows times in the controller's time zone.
+ARG GO_BUILD_ARGS="-trimpath -tags=timetzdata"
+RUN --mount=type=cache,target=/go/pkg/mod/ \
+--mount=type=bind,target=. \
+CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -ldflags="${GO_LDFLAGS}" ${GO_BUILD_ARGS} -o /zdap-controller ./cmd/zdap-controller
+
+# No CA bundle: the controller only dials zdapd's mTLS servers, verified
+# against the fleet CA it is given (CONTROLLER_TLS_CA).
+FROM scratch
+ENV TZ=UTC
+USER 65534:65534
+COPY --from=builder /zdap-controller /
+ENTRYPOINT [ "/zdap-controller" ]
+CMD [ "serve" ]
