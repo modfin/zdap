@@ -46,10 +46,10 @@ type member struct {
 	// Flow is how the member's bases come and go, checked against the
 	// sharing rule.
 	Flow sharing.Flow
-	// Base is the member's newest base of the resource, nil when its
-	// instance has not reported the resource (Read says whether it has been
-	// read at all).
-	Base *fleet.Base
+	// Due is the member's newest base of the resource against its
+	// schedule, nil when its instance has not reported the resource (Read
+	// says whether it has been read at all).
+	Due  *due
 	Read bool
 }
 
@@ -271,8 +271,10 @@ func (s *Server) resources(c *echo.Context) error {
 	return s.render(c, http.StatusOK, "resources", "layout", v)
 }
 
-// addBases gives every member the age of its newest base of resource.
-func addBases(variants []*variant, snaps []*fleet.Snapshot, resource string) {
+// addBases gives every member its newest base of resource, against the
+// schedule that renews it. The members' Flow must be filled in.
+func addBases(variants []*variant, snaps []*fleet.Snapshot, resource string, now time.Time) {
+	crons := cronsOf(variants)
 	byID := map[int64]*fleet.Snapshot{}
 	for _, sn := range snaps {
 		byID[sn.Instance.ID] = sn
@@ -284,7 +286,9 @@ func addBases(variants []*variant, snaps []*fleet.Snapshot, resource string) {
 				continue
 			}
 			m.Read = true
-			m.Base = sn.Base(resource)
+			if b := sn.Base(resource); b != nil {
+				m.Due = dueOf(*b, crons[m.Instance.ID], now)
+			}
 		}
 	}
 }
@@ -329,7 +333,7 @@ func (s *Server) resource(c *echo.Context) error {
 	}
 	v := resourceView{Resource: name, Variants: group(vs, insts)}
 	checkFlow(c.Request().Context(), v.Variants, snaps)
-	addBases(v.Variants, snaps, name)
+	addBases(v.Variants, snaps, name, time.Now())
 	has := map[int64]bool{}
 	letters := map[string]string{}
 	for _, vr := range v.Variants {

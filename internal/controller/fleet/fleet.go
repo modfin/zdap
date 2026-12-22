@@ -103,17 +103,6 @@ func (s *Snapshot) Bases() []Base {
 	return out
 }
 
-// StalestBase is the resource whose newest base is the oldest, the one falling
-// furthest behind; nil when no resource has a base yet.
-func (s *Snapshot) StalestBase() *Base {
-	for _, b := range s.Bases() {
-		if !b.Newest.IsZero() {
-			return &b // Bases sorts oldest first
-		}
-	}
-	return nil
-}
-
 // Base is one resource's newest base on the instance; nil when the instance
 // does not report the resource, or has not been read yet.
 func (s *Snapshot) Base(resource string) *Base {

@@ -181,6 +181,9 @@ type overviewData struct {
 	Snaps []*fleet.Snapshot
 	Form  addForm
 	Now   time.Time
+	// Due is each instance's most overdue base, by instance; nil for an
+	// instance without bases.
+	Due map[int64]*due
 }
 
 type addForm struct {
@@ -191,11 +194,20 @@ type addForm struct {
 }
 
 func (s *Server) overviewData(c *echo.Context, f addForm) (overviewData, error) {
-	snaps, err := s.fleet.Snapshots(c.Request().Context())
 	if f.ReplicationPort == "" {
 		f.ReplicationPort = strconv.Itoa(DefaultReplicationPort)
 	}
-	return overviewData{Snaps: snaps, Form: f, Now: time.Now()}, err
+	snaps, byRes, insts, err := s.loadConfig(c)
+	if err != nil {
+		return overviewData{Form: f}, err
+	}
+	now := time.Now()
+	crons := schedulesOf(c.Request().Context(), snaps, byRes, insts)
+	d := overviewData{Snaps: snaps, Form: f, Now: now, Due: map[int64]*due{}}
+	for _, sn := range snaps {
+		d.Due[sn.Instance.ID] = mostOverdue(sn, crons[sn.Instance.ID], now)
+	}
+	return d, nil
 }
 
 func (s *Server) overview(c *echo.Context) error {
@@ -270,6 +282,9 @@ type instanceView struct {
 	*fleet.Snapshot
 	History    []fleet.Job
 	HistoryErr string
+	// Dues places each resource's newest base against its schedule, by
+	// resource.
+	Dues map[string]*due
 }
 
 func (s *Server) instanceView(c *echo.Context) (instanceView, error) {
@@ -277,7 +292,15 @@ func (s *Server) instanceView(c *echo.Context) (instanceView, error) {
 	if err != nil {
 		return instanceView{}, err
 	}
-	v := instanceView{Snapshot: snap}
+	v := instanceView{Snapshot: snap, Dues: map[string]*due{}}
+	crons, err := s.schedules(c)
+	if err != nil {
+		return instanceView{}, err
+	}
+	now := time.Now()
+	for _, d := range dues(snap, crons[snap.Instance.ID], now) {
+		v.Dues[d.Resource] = d
+	}
 	if v.History, err = s.fleet.History(c.Request().Context(), snap, historyLimit); err != nil {
 		v.HistoryErr = err.Error()
 	}
@@ -441,7 +464,13 @@ var funcs = template.FuncMap{
 		}
 		return duration(time.Since(t))
 	},
-	"stale": func(t time.Time) bool { return !t.IsZero() && time.Since(t) > 36*time.Hour },
+	// span is a duration either way of now, for "due in" and "overdue".
+	"span": func(d time.Duration) string {
+		if d < 0 {
+			d = -d
+		}
+		return duration(d)
+	},
 	"ts": func(t time.Time) string {
 		if t.IsZero() {
 			return ""

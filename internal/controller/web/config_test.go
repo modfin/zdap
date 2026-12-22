@@ -98,11 +98,11 @@ func Test_configPages(t *testing.T) {
 	snaps[0].Resources = []zdap.PublicResource{{Name: "postgres-jamboree", Snaps: []zdap.PublicSnap{{CreatedAt: time.Now().Add(-3 * time.Hour)}}}}
 	snaps[1].Polled = time.Now()
 	snaps[1].Resources = []zdap.PublicResource{{Name: "postgres-jamboree"}}
-	addBases(g, snaps, "postgres-jamboree")
+	addBases(g, snaps, "postgres-jamboree", time.Now())
 	out = render(t, "resource", "layout", resourceView{Resource: "postgres-jamboree", Variants: g, Missing: []store.Instance{in[4]},
 		History: []historyRow{{Version: vs[0], Instance: in[1], Letter: "B"}}})
 	wantIn(t, out, "Variant B", "How it differs from variant A", "ON_ERROR_STOP", "not on zdapd-4", `href="/config/1"`, "25 15 * * 1",
-		"<th>Newest base</th>", `<span class="">3h 0m old</span>`, "none yet", "not read yet")
+		"<th>Newest base</th>", `<span class="">3h 0m old</span>`, "due in ", "none yet", "not read yet")
 
 	prev := vs[1]
 	out = render(t, "version", "layout", versionView{Version: vs[0], Instance: in[1], Previous: &prev, Diffs: diffSets(prev.Set, vs[0].Set)})

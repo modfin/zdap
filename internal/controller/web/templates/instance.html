@@ -39,7 +39,7 @@
   <tr>
     <td>{{.Resource}}</td>
     <td>{{ts .Newest}}</td>
-    <td><span class="{{if stale .Newest}}warn{{end}}">{{age .Newest}}</span></td>
+    <td>{{with index $.Dues .Resource}}<span class="{{if .Stale}}warn{{end}}">{{age .Newest}}</span>{{if not .Newest.IsZero}}<div class="sub">{{template "due" .}}</div>{{end}}{{end}}</td>
     <td class="num">{{.Snaps}}</td>
     <td class="num">{{.Clones}}</td>
     <td class="num">{{if .ClonePoolMin}}{{.PooledAvailable}} of {{.ClonePoolMin}}{{else}}<span class="sub">no pool</span>{{end}}</td>

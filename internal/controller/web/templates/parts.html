@@ -31,3 +31,5 @@ peer, or what a receive has taken in. */}}
 {{/* jobstate is a job's state, flagging a done job whose scripts wrote errors
 and giving a failed one's error on hover. */}}
 {{define "jobstate"}}<span class="state {{.State}}"{{with .Error}} title="{{.}}"{{end}}>{{.State}}</span>{{if and (eq .State "done") .ErrorLine}} <span class="state witherrors" title="Exited 0, but wrote errors to stderr">with errors</span>{{end}}{{end}}
+
+{{define "due"}}{{if .Overdue}}<span class="{{if .Stale}}warn{{end}}">overdue {{span .Late}}</span>{{else}}due in {{span .Late}}{{end}}{{if not .Scheduled}} <span title="No cron is known for this base, neither its instance's nor a builder's that sends it, so a daily renewal is assumed">(no schedule)</span>{{end}}{{end}}

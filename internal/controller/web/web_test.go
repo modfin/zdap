@@ -177,13 +177,16 @@ func Test_overview_namesTheMostOutdatedBase(t *testing.T) {
 	sn := snapshot()
 	now := time.Now()
 	sn.Resources = []zdap.PublicResource{
-		{Name: "postgres-trade", Snaps: []zdap.PublicSnap{{CreatedAt: now.Add(-2 * time.Hour)}}},
-		{Name: "postgres-boris", Snaps: []zdap.PublicSnap{{CreatedAt: now.Add(-50 * time.Hour)}, {CreatedAt: now.Add(-74 * time.Hour)}}},
-		{Name: "postgres-new"}, // no base yet: not the most outdated one
+		{Name: "postgres-trade", Snaps: []zdap.PublicSnap{{CreatedAt: now.Add(-50 * time.Hour)}}},
 	}
-	out := render(t, "overview", "rows", overviewData{Snaps: []*fleet.Snapshot{sn}})
-	wantIn(t, out, `<a href="/resources/postgres-boris" title="postgres-boris across the fleet"><span class="warn">2d 2h old</span><div class="sub">postgres-boris</div></a>`)
+	d := overviewData{Snaps: []*fleet.Snapshot{sn}, Due: map[int64]*due{7: {Base: sn.Bases()[0], Scheduled: true, Late: 26 * time.Hour}}}
+	out := render(t, "overview", "rows", d)
+	wantIn(t, out, `<a href="/resources/postgres-trade" title="postgres-trade across the fleet"><span class="warn">2d 2h old</span><div class="sub">postgres-trade</div>`,
+		`<span class="warn">overdue 26h 0m</span>`)
 
-	sn.Resources = []zdap.PublicResource{{Name: "postgres-new"}}
-	wantIn(t, render(t, "overview", "rows", overviewData{Snaps: []*fleet.Snapshot{sn}}), "no bases")
+	d.Due[7] = &due{Base: sn.Bases()[0], Late: -3 * time.Hour}
+	wantIn(t, render(t, "overview", "rows", d), `<span class="">2d 2h old</span>`, "due in 3h 0m", "(no schedule)")
+
+	delete(d.Due, 7)
+	wantIn(t, render(t, "overview", "rows", d), "no bases")
 }
