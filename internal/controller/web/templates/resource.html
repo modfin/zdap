@@ -11,7 +11,7 @@
 
 <div class="scroll">
 <table class="grid">
-  <thead><tr><th>Instance</th><th>Variant</th><th>Builds</th><th>Sends to</th><th>Gets its base from</th><th>Files</th><th>Since</th></tr></thead>
+  <thead><tr><th>Instance</th><th>Variant</th><th>Builds</th><th>Sends to</th><th>Gets its base from</th><th>Newest base</th><th>Files</th><th>Since</th></tr></thead>
   <tbody>
   {{range .Variants}}{{range .Members}}
   <tr>
@@ -21,6 +21,7 @@
     <td>{{range .Flow.Targets}}<div><span class="mono">{{.Entry}}</span>{{if .Peer}} <span class="sub">{{.Peer.Name}}</span>{{end}}{{with .Problem}}<div class="bad">{{.}}</div>{{end}}</div>{{else}}<span class="sub">–</span>{{end}}
       {{with .Flow.NotSentTo}}<div class="sub">not to {{range $i, $p := .}}{{if $i}}, {{end}}{{$p.Name}}{{end}}, on the same variant</div>{{end}}</td>
     <td>{{if .Cron}}<div>builds it</div>{{end}}{{range .Flow.Feeders}}<div>{{.Name}}</div>{{end}}{{if .Flow.Starved}}<span class="bad">nobody: it builds nothing and no builder on its variant sends to it</span>{{end}}</td>
+    <td>{{if not .Read}}<span class="sub">not read yet</span>{{else}}{{with .Base}}{{if .Newest.IsZero}}<span class="sub">none yet</span>{{else}}<span class="{{if stale .Newest}}warn{{end}}">{{age .Newest}} old</span><div class="sub">{{ts .Newest}}</div>{{end}}{{else}}<span class="sub">not reported</span>{{end}}{{end}}</td>
     <td><a class="mono" href="/config/{{.Version.ID}}">{{key .Version.Hash}}</a></td>
     <td>{{ts .Version.FirstSeen}}</td>
   </tr>

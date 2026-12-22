@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modfin/zdap"
 	"github.com/modfin/zdap/internal/controller/fleet"
 	"github.com/modfin/zdap/internal/controller/sharing"
 	"github.com/modfin/zdap/internal/controller/store"
@@ -93,9 +94,15 @@ func Test_configPages(t *testing.T) {
 	out := render(t, "resources", "layout", resourcesView{Snaps: snaps, Rows: []resourceRow{row}})
 	wantIn(t, out, `href="/resources/postgres-jamboree"`, "2 variants", `<span class="var vA"`, `<span class="var vB"`, "config unreadable", "builds", "receives")
 
+	snaps[0].Polled = time.Now()
+	snaps[0].Resources = []zdap.PublicResource{{Name: "postgres-jamboree", Snaps: []zdap.PublicSnap{{CreatedAt: time.Now().Add(-3 * time.Hour)}}}}
+	snaps[1].Polled = time.Now()
+	snaps[1].Resources = []zdap.PublicResource{{Name: "postgres-jamboree"}}
+	addBases(g, snaps, "postgres-jamboree")
 	out = render(t, "resource", "layout", resourceView{Resource: "postgres-jamboree", Variants: g, Missing: []store.Instance{in[4]},
 		History: []historyRow{{Version: vs[0], Instance: in[1], Letter: "B"}}})
-	wantIn(t, out, "Variant B", "How it differs from variant A", "ON_ERROR_STOP", "not on zdapd-4", `href="/config/1"`, "25 15 * * 1")
+	wantIn(t, out, "Variant B", "How it differs from variant A", "ON_ERROR_STOP", "not on zdapd-4", `href="/config/1"`, "25 15 * * 1",
+		"<th>Newest base</th>", `<span class="">3h 0m old</span>`, "none yet", "not read yet")
 
 	prev := vs[1]
 	out = render(t, "version", "layout", versionView{Version: vs[0], Instance: in[1], Previous: &prev, Diffs: diffSets(prev.Set, vs[0].Set)})

@@ -172,3 +172,18 @@ func Test_job_prunedLog(t *testing.T) {
 		t.Error("a pruned log is shown as an error")
 	}
 }
+
+func Test_overview_namesTheMostOutdatedBase(t *testing.T) {
+	sn := snapshot()
+	now := time.Now()
+	sn.Resources = []zdap.PublicResource{
+		{Name: "postgres-trade", Snaps: []zdap.PublicSnap{{CreatedAt: now.Add(-2 * time.Hour)}}},
+		{Name: "postgres-boris", Snaps: []zdap.PublicSnap{{CreatedAt: now.Add(-50 * time.Hour)}, {CreatedAt: now.Add(-74 * time.Hour)}}},
+		{Name: "postgres-new"}, // no base yet: not the most outdated one
+	}
+	out := render(t, "overview", "rows", overviewData{Snaps: []*fleet.Snapshot{sn}})
+	wantIn(t, out, `<a href="/resources/postgres-boris" title="postgres-boris across the fleet"><span class="warn">2d 2h old</span><div class="sub">postgres-boris</div></a>`)
+
+	sn.Resources = []zdap.PublicResource{{Name: "postgres-new"}}
+	wantIn(t, render(t, "overview", "rows", overviewData{Snaps: []*fleet.Snapshot{sn}}), "no bases")
+}

@@ -23,7 +23,7 @@
       <th>Instance</th><th>Mode</th><th>State</th><th>Running</th>
       <th class="num">Load 1m</th><th>Disk free</th><th class="num">Memory used</th>
       <th class="num">Resources</th><th class="num">Snaps</th><th class="num">Clones</th>
-      <th>Oldest newest base</th>
+      <th title="The resource whose newest base is the oldest on the instance, and how old that base is">Most outdated base</th>
     </tr>
   </thead>
   <tbody hx-get="/partials/instances" hx-trigger="every 5s" hx-swap="innerHTML">
@@ -55,7 +55,7 @@
   {{else}}
   <td colspan="6" class="sub">no status yet</td>
   {{end}}
-  <td>{{with .OldestBase}}<span class="{{if stale .}}warn{{end}}">{{age .}}</span>{{else}}<span class="sub">none</span>{{end}}</td>
+  <td>{{with .StalestBase}}<a href="/resources/{{path .Resource}}" title="{{.Resource}} across the fleet"><span class="{{if stale .Newest}}warn{{end}}">{{age .Newest}} old</span><div class="sub">{{.Resource}}</div></a>{{else}}<span class="sub">no bases</span>{{end}}</td>
 </tr>
 {{else}}
 <tr><td colspan="11" class="empty">No instances yet. Add one to start monitoring it.</td></tr>

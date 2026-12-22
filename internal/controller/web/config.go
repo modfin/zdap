@@ -46,6 +46,11 @@ type member struct {
 	// Flow is how the member's bases come and go, checked against the
 	// sharing rule.
 	Flow sharing.Flow
+	// Base is the member's newest base of the resource, nil when its
+	// instance has not reported the resource (Read says whether it has been
+	// read at all).
+	Base *fleet.Base
+	Read bool
 }
 
 type fileDiff struct {
@@ -266,6 +271,24 @@ func (s *Server) resources(c *echo.Context) error {
 	return s.render(c, http.StatusOK, "resources", "layout", v)
 }
 
+// addBases gives every member the age of its newest base of resource.
+func addBases(variants []*variant, snaps []*fleet.Snapshot, resource string) {
+	byID := map[int64]*fleet.Snapshot{}
+	for _, sn := range snaps {
+		byID[sn.Instance.ID] = sn
+	}
+	for _, vr := range variants {
+		for _, m := range vr.Members {
+			sn := byID[m.Instance.ID]
+			if sn == nil || sn.Polled.IsZero() {
+				continue
+			}
+			m.Read = true
+			m.Base = sn.Base(resource)
+		}
+	}
+}
+
 // resourceView is one resource across the fleet.
 type resourceView struct {
 	Resource string
@@ -306,6 +329,7 @@ func (s *Server) resource(c *echo.Context) error {
 	}
 	v := resourceView{Resource: name, Variants: group(vs, insts)}
 	checkFlow(c.Request().Context(), v.Variants, snaps)
+	addBases(v.Variants, snaps, name)
 	has := map[int64]bool{}
 	letters := map[string]string{}
 	for _, vr := range v.Variants {
