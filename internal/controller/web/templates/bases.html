@@ -1,0 +1,51 @@
+{{define "title"}}Bases{{end}}
+
+{{define "content"}}
+<div class="head">
+  <div>
+    <h1>Bases</h1>
+    <p class="sub">Every database base in the fleet, the nodes that have it, and how fresh it is. Pick a node in a base's row to get the <code>zdap</code> command that clones that exact base there and attaches it to your project.</p>
+  </div>
+  <input type="search" class="filter" placeholder="Filter resources" aria-label="Filter resources" data-filter=".resbases">
+</div>
+{{with .Down}}<p class="warning">Not answering: {{range $i, $n := .}}{{if $i}}, {{end}}<a href="/instances/{{$n.ID}}">{{$n.Name}}</a>{{end}}. Their bases are shown as last seen, and attaching there will fail until they are back.</p>{{end}}
+{{range .Resources}}
+<section class="resbases" data-name="{{.Resource}}">
+  <div class="reshead">
+    <h2><a href="/resources/{{path .Resource}}">{{.Resource}}</a></h2>
+    <span class="health {{.Health}}">{{if eq .Health "none"}}no base{{else if eq .Health "stale"}}stale{{else if eq .Health "overdue"}}overdue{{else}}ok{{end}}</span>
+    {{with .Due}}<span class="sub">newest {{age .Newest}} old · {{template "due" .}}</span>{{end}}
+    {{range .Building}}<a class="sub" href="/instances/{{.Instance.ID}}/jobs/{{.Job.ID}}"><span class="state running">building</span> on {{.Instance.Name}} for {{dur .Job.Started .Job.Finished}}</a>{{end}}
+    {{with .Failed}}<a class="sub bad" href="/instances/{{.Instance.ID}}/jobs/{{.Job.ID}}" title="{{with .Job.ErrorLine}}{{.}}{{else}}{{.Job.Error}}{{end}}">last build failed on {{.Instance.Name}} {{ago .Job.Started}}</a>{{end}}
+  </div>
+  {{with .Default}}
+  <div class="cmd">
+    <input type="text" readonly value="{{.Command}}" aria-label="zdap command" spellcheck="false">
+    <button type="button" data-copy>Copy</button>
+  </div>
+  {{end}}
+  {{if .Bases}}
+  <div class="scroll">
+  <table class="grid">
+    <thead><tr><th>Created</th><th>Age</th><th>Base</th><th>Nodes</th></tr></thead>
+    <tbody>
+    {{range $i, $b := .Bases}}
+    <tr>
+      <td class="mono nowrap">{{ts .Created}}</td>
+      <td>{{age .Created}}{{if eq $i 0}} <span class="sub">newest</span>{{end}}</td>
+      <td class="mono">{{.Name}}</td>
+      <td class="nodes">{{range .Nodes}}<button type="button" class="node{{if not .Up}} down{{end}}" data-cmd="{{.Command}}" title="{{.Instance.APIAddr}}{{if not .Up}} · not answering{{end}}{{if .Clones}} · {{.Clones}} clone{{if gt .Clones 1}}s{{end}} of this base{{end}}"><span class="dot {{if .Up}}up{{else}}down{{end}}"></span>{{.Instance.Name}}</button>{{end}}</td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}
+  <p class="sub">No node has a base of this resource yet.</p>
+  {{end}}
+</section>
+{{else}}
+<p class="empty">No instance has reported any resource yet.</p>
+{{end}}
+<script src="/static/bases.js?v={{asset}}" defer></script>
+{{end}}

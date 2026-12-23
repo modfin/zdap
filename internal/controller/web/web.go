@@ -48,7 +48,7 @@ type Server struct {
 // New parses the templates. verifier is nil to run without auth.
 func New(st *store.Store, fl *fleet.Fleet, verifier *auth.Verifier) (*Server, error) {
 	s := &Server{store: st, fleet: fl, verifier: verifier, pages: map[string]*template.Template{}, layouts: map[string]*template.Template{}}
-	for _, p := range []string{"overview", "instance", "job", "resources", "resource", "version", "audit"} {
+	for _, p := range []string{"overview", "instance", "job", "resources", "resource", "version", "audit", "bases"} {
 		for _, m := range []map[string]*template.Template{s.pages, s.layouts} {
 			t, err := template.New(p).Funcs(funcs).ParseFS(assets, "templates/layout.html", "templates/parts.html", "templates/"+p+".html")
 			if err != nil {
@@ -71,7 +71,8 @@ func (s *Server) Handler() http.Handler {
 	static, _ := fs.Sub(assets, "static")
 	e.StaticFS("/static", static)
 
-	e.GET("/", s.overview)
+	e.GET("/", s.bases)
+	e.GET("/instances", s.overview)
 	e.GET("/partials/instances", s.overviewRows)
 	e.POST("/instances", s.addInstance)
 	e.GET("/instances/:id", s.instance)
@@ -245,7 +246,7 @@ func (s *Server) addInstance(c *echo.Context) error {
 		return s.render(c, http.StatusBadRequest, "overview", "layout", d)
 	}
 	s.fleet.PollSoon()
-	return c.Redirect(http.StatusSeeOther, "/")
+	return c.Redirect(http.StatusSeeOther, "/instances")
 }
 
 func validateInstance(f addForm) (int, error) {
@@ -397,7 +398,7 @@ func (s *Server) deleteInstance(c *echo.Context) error {
 		return err
 	}
 	s.fleet.PollSoon()
-	return c.Redirect(http.StatusSeeOther, "/")
+	return c.Redirect(http.StatusSeeOther, "/instances")
 }
 
 // auditLimit is how many changes the audit page lists.

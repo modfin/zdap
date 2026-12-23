@@ -133,3 +133,23 @@ details.file summary { padding: 6px 10px; cursor: pointer; }
 .matrix tr.problems td:first-child { box-shadow: inset 3px 0 var(--bad); }
 .bar .user { margin-left: auto; color: var(--muted); font-size: 12px; }
 .bar .user.authoff { color: var(--bad); font-weight: 600; }
+
+.filter { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px;
+          background: var(--panel); color: var(--ink); min-width: 220px; }
+.resbases { margin-bottom: 28px; }
+.reshead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin-bottom: 8px; }
+.reshead h2 { margin: 0; }
+.health { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 10px; border: 1px solid; }
+.health.ok { color: var(--ok); }
+.health.overdue { color: var(--warn); }
+.health.stale, .health.none { color: var(--bad); }
+.cmd { display: flex; gap: 8px; margin-bottom: 8px; }
+.cmd input { flex: 1; font-family: var(--mono); font-size: 12px; padding: 6px 10px; border: 1px solid var(--line);
+             border-radius: 6px; background: var(--panel); color: var(--ink); }
+td.nodes { white-space: normal; }
+button.node { font-size: 12px; padding: 2px 10px; margin: 0 6px 4px 0; border-radius: 12px; background: transparent;
+              color: var(--ink); border: 1px solid var(--line); }
+button.node:hover { border-color: var(--accent); }
+button.node.selected { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+button.node.down { color: var(--muted); }
+.nowrap { white-space: nowrap; }

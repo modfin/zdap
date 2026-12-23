@@ -98,7 +98,7 @@ func (f *authFixture) do(t *testing.T, method, path, token string, form url.Valu
 func Test_auth_refusesEveryRouteWithoutAValidToken(t *testing.T) {
 	f := newAuthFixture(t, false)
 	other := newAuthFixture(t, false) // signs with a key this server does not trust
-	for _, path := range []string{"/", "/audit", "/static/app.css", "/partials/instances", "/nowhere"} {
+	for _, path := range []string{"/", "/instances", "/audit", "/static/app.css", "/partials/instances", "/nowhere"} {
 		for name, tok := range map[string]string{"none": "", "garbage": "x.y.z", "other key": other.token(t, "eve@example.com")} {
 			if code, _ := f.do(t, http.MethodGet, path, tok, nil); code != http.StatusUnauthorized {
 				t.Errorf("GET %s with %s token: %d, want 401", path, name, code)
