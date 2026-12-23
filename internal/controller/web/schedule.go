@@ -49,10 +49,8 @@ func dueOf(b fleet.Base, crons []string, now time.Time) *due {
 		if err != nil {
 			continue
 		}
-		// zdapd runs its cron in the node's time zone, which the controller
-		// does not know: it takes its own, and the grace covers a difference.
-		// Base times arrive in UTC, which would put "0 1 * * *" at 01:00 UTC.
-		if n := s.Next(b.Newest.In(time.Local)); next.IsZero() || n.Before(next) {
+		// zdapd runs its cron in UTC, whatever the node's time zone.
+		if n := s.Next(b.Newest.UTC()); next.IsZero() || n.Before(next) {
 			next = n
 		}
 	}

@@ -472,17 +472,14 @@ var funcs = template.FuncMap{
 		}
 		return duration(d)
 	},
-	"ts": func(t time.Time) string {
-		if t.IsZero() {
-			return ""
-		}
-		return t.Local().Format("2006-01-02 15:04:05")
-	},
-	"tsp": func(t *time.Time) string {
+	// ts, tsp and clock show a time in UTC, in a <time> that time.js shows
+	// in the browser's time zone instead when the user picks that.
+	"ts": func(t time.Time) template.HTML { return timeTag(t, "") },
+	"tsp": func(t *time.Time) template.HTML {
 		if t == nil {
 			return ""
 		}
-		return t.Local().Format("2006-01-02 15:04:05")
+		return timeTag(*t, "")
 	},
 	// dur is how long from a to b, or until now while b is nil.
 	"dur": func(a time.Time, b *time.Time) string {
@@ -499,7 +496,7 @@ var funcs = template.FuncMap{
 		}
 		return id
 	},
-	"clock": func(t time.Time) string { return t.Local().Format("15:04:05") },
+	"clock": func(t time.Time) template.HTML { return timeTag(t, "clock") },
 	"inc":   func(n int) int { return n + 1 },
 	"key": func(k string) string {
 		if len(k) > 8 {
@@ -529,6 +526,21 @@ var funcs = template.FuncMap{
 	"progress": func(p replication.Progress) int {
 		return int(p.Percent())
 	},
+}
+
+// timeTag is t as a <time> element showing it in UTC: the date and time, or
+// with format "clock" only the time of day.
+func timeTag(t time.Time, format string) template.HTML {
+	if t.IsZero() {
+		return ""
+	}
+	t = t.UTC()
+	shown, attr := t.Format("2006-01-02 15:04:05"), ""
+	if format == "clock" {
+		shown, attr = t.Format("15:04:05"), ` data-fmt="clock"`
+	}
+	return template.HTML(fmt.Sprintf(`<time datetime="%s"%s title="%s UTC">%s</time>`,
+		t.Format(time.RFC3339), attr, t.Format("2006-01-02 15:04:05"), shown))
 }
 
 // since formats a stage's or a job's duration to the second below an hour,

@@ -5,12 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{template "title" .}} · zdap-controller</title>
 <link rel="stylesheet" href="/static/app.css?v={{asset}}">
+<script src="/static/time.js?v={{asset}}" defer></script>
 <script src="/static/poll.js?v={{asset}}" defer></script>
 </head>
 <body>
 <header class="bar">
   <a class="brand" href="/">zdap-controller</a>
   <nav><a href="/">Bases</a> <a href="/instances">Instances</a> <a href="/resources">Resources</a> <a href="/audit">Audit</a></nav>
+  <button type="button" class="tz" data-tz-toggle title="Show times in UTC or in this browser's time zone">UTC</button>
   {{with user}}<span class="user{{if eq . "(auth off)"}} authoff{{end}}">{{.}}</span>{{end}}
 </header>
 <main>

@@ -10,8 +10,8 @@ import (
 	"github.com/modfin/zdap/internal/controller/store"
 )
 
-// Monday 2026-12-21 12:00, local time like the cron.
-var monday = time.Date(2026, 12, 21, 12, 0, 0, 0, time.Local)
+// Monday 2026-12-21 12:00 UTC, the zone crons run in.
+var monday = time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
 
 func base(age time.Duration) fleet.Base {
 	return fleet.Base{Resource: "r", Newest: monday.Add(-age)}
@@ -47,10 +47,11 @@ func Test_dueOf(t *testing.T) {
 			}
 		})
 	}
-	// Base times come from zdapd in UTC; the cron is still local time.
-	built := time.Date(2026, 12, 21, 1, 0, 0, 0, time.Local)
-	if d := dueOf(fleet.Base{Resource: "r", Newest: built.UTC()}, []string{"0 1 * * *"}, monday); d.Late != -13*time.Hour {
-		t.Errorf("built at 01:00 local, given in UTC: late %v, want -13h", d.Late)
+	// The cron is UTC, whatever zone a time is given in: built at 01:00 UTC,
+	// given as 02:00 CET, next due at 01:00 UTC tomorrow.
+	built := time.Date(2026, 12, 21, 2, 0, 0, 0, time.FixedZone("CET", 3600))
+	if d := dueOf(fleet.Base{Resource: "r", Newest: built}, []string{"0 1 * * *"}, monday); d.Late != -13*time.Hour {
+		t.Errorf("built at 01:00 UTC, given in CET: late %v, want -13h", d.Late)
 	}
 	if d := dueOf(fleet.Base{Resource: "r"}, []string{"0 1 * * *"}, monday); d.Stale() || d.Overdue() {
 		t.Error("a resource without a base is neither stale nor overdue")

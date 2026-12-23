@@ -190,3 +190,18 @@ func Test_overview_namesTheMostOutdatedBase(t *testing.T) {
 	delete(d.Due, 7)
 	wantIn(t, render(t, "overview", "rows", d), "no bases")
 }
+
+func Test_timeTag_showsUTC(t *testing.T) {
+	at := time.Date(2026, 12, 23, 11, 43, 55, 0, time.FixedZone("CET", 3600))
+	if got, want := string(timeTag(at, "")), `<time datetime="2026-12-23T10:43:55Z" title="2026-12-23 10:43:55 UTC">2026-12-23 10:43:55</time>`; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+	if got, want := string(timeTag(at, "clock")), `<time datetime="2026-12-23T10:43:55Z" data-fmt="clock" title="2026-12-23 10:43:55 UTC">10:43:55</time>`; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+	if timeTag(time.Time{}, "") != "" {
+		t.Error("a zero time shows as nothing")
+	}
+	out := render(t, "audit", "layout", auditView{Entries: []store.AuditEntry{{At: at, User: "u", Action: "a"}}})
+	wantIn(t, out, `<time datetime="2026-12-23T10:43:55Z"`, "time.js?v="+assetVersion, "data-tz-toggle")
+}
