@@ -1,6 +1,7 @@
 package web
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -141,5 +142,21 @@ func Test_fleetBases_countsClonesPerBaseFromTheStatus(t *testing.T) {
 	}
 	if n := got[0].Bases[1].Nodes[0].Clones; n != 4 {
 		t.Errorf("older base has %d clones, want 4", n)
+	}
+}
+
+func Test_instance_resourcesByNameAndSortable(t *testing.T) {
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	sn := node(1, "bro00", "10.0.0.70:43210", true,
+		snaps("postgres-trade", now.Add(-50*time.Hour)), snaps("postgres-boris", now.Add(-time.Hour)), snaps("postgres-jamboree"))
+	rows := resourceRows(sn)
+	if len(rows) != 3 || rows[0].Resource != "postgres-boris" || rows[1].Resource != "postgres-jamboree" || rows[2].Resource != "postgres-trade" {
+		t.Fatalf("rows: %+v", rows)
+	}
+	out := render(t, "instance", "live", instanceView{Snapshot: sn, Rows: rows})
+	wantIn(t, out, `data-sortable="instance-resources" data-sort-default="0"`, `<th class="num" data-sort="num">Clones</th>`,
+		`data-v="`+itoa(now.Add(-time.Hour).Unix())+`"`, `data-v="-`+itoa(now.Add(-time.Hour).Unix())+`"`)
+	if b, j := strings.Index(out, "postgres-boris"), strings.Index(out, "postgres-jamboree"); b < 0 || j < b {
+		t.Errorf("boris should come before jamboree")
 	}
 }

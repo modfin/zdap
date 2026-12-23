@@ -35,6 +35,12 @@ h2 { font-size: 15px; margin: 28px 0 10px; }
 .grid td { padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .grid tr:last-child td { border-bottom: 0; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
+.grid th.num { text-align: right; }
+.grid th[data-sort] { cursor: pointer; user-select: none; white-space: nowrap; }
+.grid th[data-sort]:hover, .grid th[aria-sort] { color: var(--ink); }
+.grid th[data-sort]::after { content: "↕"; display: inline-block; width: 1em; margin-left: 4px; opacity: .3; }
+.grid th[aria-sort=ascending]::after { content: "↑"; opacity: 1; }
+.grid th[aria-sort=descending]::after { content: "↓"; opacity: 1; }
 .poll-failed { opacity: .6; }
 
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); margin-right: 6px; }

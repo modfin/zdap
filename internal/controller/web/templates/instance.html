@@ -32,17 +32,17 @@
 
 <h2>Resources</h2>
 <div class="scroll">
-<table class="grid">
-  <thead><tr><th>Resource</th><th>Newest base</th><th>Age</th><th class="num">Snaps</th><th class="num">Clones</th><th class="num">Pooled ready</th></tr></thead>
+<table class="grid" data-sortable="instance-resources" data-sort-default="0">
+  <thead><tr><th data-sort="text">Resource</th><th data-sort="num">Newest base</th><th data-sort="num">Age</th><th class="num" data-sort="num">Snaps</th><th class="num" data-sort="num">Clones</th><th class="num" data-sort="num">Pooled ready</th></tr></thead>
   <tbody>
-  {{range .Bases}}
+  {{range .Rows}}
   <tr>
     <td>{{.Resource}}</td>
-    <td>{{ts .Newest}}</td>
-    <td>{{with index $.Dues .Resource}}<span class="{{if .Stale}}warn{{end}}">{{age .Newest}}</span>{{if not .Newest.IsZero}}<div class="sub">{{template "due" .}}</div>{{end}}{{end}}</td>
+    <td data-v="{{if not .Newest.IsZero}}{{.Newest.Unix}}{{end}}">{{ts .Newest}}</td>
+    <td data-v="{{if not .Newest.IsZero}}-{{.Newest.Unix}}{{end}}">{{with index $.Dues .Resource}}<span class="{{if .Stale}}warn{{end}}">{{age .Newest}}</span>{{if not .Newest.IsZero}}<div class="sub">{{template "due" .}}</div>{{end}}{{end}}</td>
     <td class="num">{{.Snaps}}</td>
-    <td class="num">{{if .ClonesKnown}}{{.Clones}}{{else}}<span class="sub" title="this zdapd does not report clones per resource">–</span>{{end}}</td>
-    <td class="num">{{if .ClonePoolMin}}{{.PooledAvailable}} of {{.ClonePoolMin}}{{else}}<span class="sub">no pool</span>{{end}}</td>
+    <td class="num" data-v="{{if .ClonesKnown}}{{.Clones}}{{end}}">{{if .ClonesKnown}}{{.Clones}}{{else}}<span class="sub" title="this zdapd does not report clones per resource">–</span>{{end}}</td>
+    <td class="num" data-v="{{if .ClonePoolMin}}{{.PooledAvailable}}{{end}}">{{if .ClonePoolMin}}{{.PooledAvailable}} of {{.ClonePoolMin}}{{else}}<span class="sub">no pool</span>{{end}}</td>
   </tr>
   {{else}}
   <tr><td colspan="6" class="empty">No resources reported.</td></tr>

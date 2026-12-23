@@ -27,6 +27,7 @@
             var stick = follow && atBottom(el);
             el.innerHTML = html;
             if (window.zdapTimes) window.zdapTimes(el);
+            if (window.zdapSort) window.zdapSort(el);
             if (stick) el.scrollTop = el.scrollHeight;
             el.classList.remove("poll-failed");
             if (r.status === 286) clearInterval(timer);

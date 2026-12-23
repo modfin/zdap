@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -286,6 +287,15 @@ type instanceView struct {
 	// Dues places each resource's newest base against its schedule, by
 	// resource.
 	Dues map[string]*due
+	// Rows are the resources table, by name; the page can re-sort them.
+	Rows []fleet.Base
+}
+
+// resourceRows are the instance's resources by name, the page's default order.
+func resourceRows(snap *fleet.Snapshot) []fleet.Base {
+	rows := snap.Bases()
+	sort.SliceStable(rows, func(i, j int) bool { return rows[i].Resource < rows[j].Resource })
+	return rows
 }
 
 func (s *Server) instanceView(c *echo.Context) (instanceView, error) {
@@ -293,7 +303,7 @@ func (s *Server) instanceView(c *echo.Context) (instanceView, error) {
 	if err != nil {
 		return instanceView{}, err
 	}
-	v := instanceView{Snapshot: snap, Dues: map[string]*due{}}
+	v := instanceView{Snapshot: snap, Dues: map[string]*due{}, Rows: resourceRows(snap)}
 	crons, err := s.schedules(c)
 	if err != nil {
 		return instanceView{}, err
