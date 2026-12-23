@@ -171,7 +171,9 @@ func (c *Core) Reload() (bool, error) {
 func (c *Core) applyLocked() error {
 	set := c.set()
 
-	newCron := cron.New()
+	// Cron expressions are in UTC whatever the host's time zone, so a
+	// schedule means the same on every node and to the controller.
+	newCron := cron.New(cron.WithLocation(time.UTC))
 	ids := map[string]cron.EntryID{}
 	for _, r := range set.list {
 		if r.Cron == "" {
