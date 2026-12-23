@@ -41,7 +41,7 @@
     <td>{{ts .Newest}}</td>
     <td>{{with index $.Dues .Resource}}<span class="{{if .Stale}}warn{{end}}">{{age .Newest}}</span>{{if not .Newest.IsZero}}<div class="sub">{{template "due" .}}</div>{{end}}{{end}}</td>
     <td class="num">{{.Snaps}}</td>
-    <td class="num">{{.Clones}}</td>
+    <td class="num">{{if .ClonesKnown}}{{.Clones}}{{else}}<span class="sub" title="this zdapd does not report clones per resource">–</span>{{end}}</td>
     <td class="num">{{if .ClonePoolMin}}{{.PooledAvailable}} of {{.ClonePoolMin}}{{else}}<span class="sub">no pool</span>{{end}}</td>
   </tr>
   {{else}}

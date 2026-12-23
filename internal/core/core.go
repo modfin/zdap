@@ -740,9 +740,21 @@ func (c *Core) ServerStatus(ctx context.Context) (zdap.ServerStatus, error) {
 			available = pool.ClonesAvailable
 		}
 
+		// Left nil (unknown) rather than failing the whole status.
+		var snapClones map[time.Time]int
+		if cc, err := c.GetResourceClones(lst, r.Name); err != nil {
+			fmt.Println("[CORE] WARNING: status could not count clones of", r.Name+",", err)
+		} else {
+			snapClones = make(map[time.Time]int, len(cc))
+			for snap, clones := range cc {
+				snapClones[snap.UTC()] = len(clones)
+			}
+		}
+
 		s.ResourceDetails[r.Name] = zdap.ServerResourceDetails{
 			Name:                  r.Name,
 			PooledClonesAvailable: available,
+			SnapClones:            snapClones,
 		}
 	}
 

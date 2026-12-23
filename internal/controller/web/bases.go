@@ -115,6 +115,7 @@ func fleetBases(snaps []*fleet.Snapshot, crons map[int64]map[string][]string, no
 		for _, res := range sn.Resources {
 			r := get(res.Name)
 			r.Nodes++
+			clones, _ := sn.SnapClones(res.Name)
 			for _, s := range res.Snaps {
 				k := key{res.Name, s.CreatedAt.Unix()}
 				b, ok := bases[k]
@@ -123,7 +124,7 @@ func fleetBases(snaps []*fleet.Snapshot, crons map[int64]map[string][]string, no
 					bases[k] = b
 				}
 				b.Nodes = append(b.Nodes, baseNode{
-					Instance: sn.Instance, Up: up, Clones: len(s.Clones),
+					Instance: sn.Instance, Up: up, Clones: clones[s.CreatedAt.Unix()],
 					Command: attachCommand(sn.Instance.APIAddr, res.Name, s.CreatedAt),
 				})
 			}

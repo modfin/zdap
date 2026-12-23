@@ -124,3 +124,22 @@ func Test_bases_page(t *testing.T) {
 	empty := render(t, "bases", "layout", basesView{})
 	wantIn(t, empty, "No instance has reported any resource yet.")
 }
+
+func Test_fleetBases_countsClonesPerBaseFromTheStatus(t *testing.T) {
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	newer, older := now.Add(-2*time.Hour), now.Add(-50*time.Hour)
+	bro00 := node(1, "bro00", "10.0.0.70:43210", true, snaps("postgres-boris", older, newer))
+	bro00.Status.ResourceDetails = map[string]zdap.ServerResourceDetails{
+		"postgres-boris": {Name: "postgres-boris", SnapClones: map[time.Time]int{older: 4}},
+	}
+	got := fleetBases([]*fleet.Snapshot{bro00}, nil, now)
+	if len(got) != 1 || len(got[0].Bases) != 2 {
+		t.Fatalf("bases: %+v", got)
+	}
+	if n := got[0].Bases[0].Nodes[0].Clones; n != 0 {
+		t.Errorf("newest base has %d clones, want 0", n)
+	}
+	if n := got[0].Bases[1].Nodes[0].Clones; n != 4 {
+		t.Errorf("older base has %d clones, want 4", n)
+	}
+}

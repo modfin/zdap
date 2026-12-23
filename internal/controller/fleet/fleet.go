@@ -73,6 +73,7 @@ type Base struct {
 	Newest          time.Time // zero when the resource has no base yet
 	Snaps           int
 	Clones          int
+	ClonesKnown     bool // false when the instance does not report clones per resource
 	PooledAvailable int
 	ClonePoolMin    int
 }
@@ -87,10 +88,11 @@ func (s *Snapshot) Bases() []Base {
 			if sn.CreatedAt.After(b.Newest) {
 				b.Newest = sn.CreatedAt
 			}
-			b.Clones += len(sn.Clones)
 		}
 		if s.Status != nil {
-			b.PooledAvailable = s.Status.ResourceDetails[r.Name].PooledClonesAvailable
+			d := s.Status.ResourceDetails[r.Name]
+			b.PooledAvailable = d.PooledClonesAvailable
+			b.Clones, b.ClonesKnown = d.CloneCount(), d.SnapClones != nil
 		}
 		out = append(out, b)
 	}
@@ -101,6 +103,25 @@ func (s *Snapshot) Bases() []Base {
 		return out[i].Newest.Before(out[j].Newest)
 	})
 	return out
+}
+
+// SnapClones counts the resource's clones per base, keyed by the base's
+// creation time in Unix seconds, whoever owns them. The listed resources only
+// carry the controller's own clones, so this comes from the status. ok is
+// false when the instance does not report it.
+func (s *Snapshot) SnapClones(resource string) (counts map[int64]int, ok bool) {
+	if s.Status == nil {
+		return nil, false
+	}
+	d := s.Status.ResourceDetails[resource]
+	if d.SnapClones == nil {
+		return nil, false
+	}
+	counts = make(map[int64]int, len(d.SnapClones))
+	for at, n := range d.SnapClones {
+		counts[at.Unix()] += n
+	}
+	return counts, true
 }
 
 // Base is one resource's newest base on the instance; nil when the instance

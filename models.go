@@ -87,4 +87,18 @@ type ServerStatus struct {
 type ServerResourceDetails struct {
 	Name                  string `json:"name"`
 	PooledClonesAvailable int    `json:"pooled_clones_available"`
+
+	// SnapClones counts the resource's clones per snapshot, keyed by the
+	// snapshot's creation time, whoever owns them (pooled clones included).
+	// Nil from zdapd versions that did not report it.
+	SnapClones map[time.Time]int `json:"snap_clones"`
+}
+
+// CloneCount is the resource's clones across all its snapshots.
+func (d ServerResourceDetails) CloneCount() int {
+	var n int
+	for _, c := range d.SnapClones {
+		n += c
+	}
+	return n
 }
