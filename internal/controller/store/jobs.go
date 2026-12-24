@@ -23,6 +23,7 @@ func scanJob(row interface{ Scan(...any) error }) (jobs.Job, error) {
 		&j.Dataset, &j.LastLine, &stages, &progress, &j.LogLines, &j.ErrorLine, &j.ErrorSeq, &j.Size); err != nil {
 		return j, err
 	}
+	j.RecheckErrorLine()
 	var err error
 	if j.Started, err = time.Parse(time.RFC3339Nano, started); err != nil {
 		return j, fmt.Errorf("job %s: bad started %q: %w", j.ID, started, err)

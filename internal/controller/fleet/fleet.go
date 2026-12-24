@@ -309,6 +309,9 @@ func (f *Fleet) poll(ctx context.Context, i store.Instance, prev *Snapshot, read
 		if err := f.get(ctx, i, "/replication/jobs", &list); err != nil {
 			s.JobsErr = err.Error()
 		} else {
+			for k := range list {
+				list[k].RecheckErrorLine()
+			}
 			s.Jobs = list
 			f.archive(ctx, i, list)
 		}

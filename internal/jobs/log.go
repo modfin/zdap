@@ -1,7 +1,7 @@
 package jobs
 
 import (
-	"strings"
+	"regexp"
 	"time"
 	"unicode/utf8"
 )
@@ -74,10 +74,27 @@ func (b *logBuffer) add(t time.Time, stream, script, text string) int {
 	return l.Seq
 }
 
+// errorWord is "error" or "errors" as a word of its own, in any case.
+// Letters, digits, '_', '.' and '"' around it make it part of a name instead,
+// such as a column in pg_restore's verbose output: "ACL COLUMN
+// policy_usage.error", "run.error_code", "TABLE "error"". A '.' after it is
+// allowed when it ends a sentence.
+var errorWord = regexp.MustCompile(`(?i)(?:^|[^\w."])errors?(?:$|[^\w."]|\.(?:$|[^\w"]))`)
+
 // IsErrorLine reports whether a line of stderr reports an error: psql's
-// "ERROR:", pg_restore's "error:", a shell's "...: error ...".
+// "ERROR:", pg_restore's "error:" and "errors ignored on restore", a
+// shell's "...: error ...", docker's "Error response from daemon".
 func IsErrorLine(text string) bool {
-	return strings.Contains(strings.ToLower(text), "error")
+	return errorWord.MatchString(text)
+}
+
+// RecheckErrorLine clears an error line that IsErrorLine does not count as
+// one: zdapds before the match was narrowed reported any line containing
+// "error", and the controller has stored such lines.
+func (j *Job) RecheckErrorLine() {
+	if j.ErrorLine != "" && !IsErrorLine(j.ErrorLine) {
+		j.ErrorLine, j.ErrorSeq = "", 0
+	}
 }
 
 // since returns the lines after sequence number after. Caller holds the lock.
